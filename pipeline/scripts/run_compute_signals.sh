@@ -28,8 +28,8 @@ run_optional pipeline.compute.daily_bias
 run_optional pipeline.compute.perps_desk
 run_optional pipeline.compute.sector_rotation
 
-echo "[compute] ema200 watchlist features"
-python -m pipeline.ema200_scanner.jobs.nightly || echo "[compute] ema200 nightly skipped"
+echo "[compute] ema200 watchlist features (optional; matches nightly compute-signals step)"
+run_optional pipeline.ema200_scanner.jobs.nightly
 
 echo "[compute] triangle pattern scan"
 python -m pipeline.triangle_scanner.jobs.nightly || echo "[compute] triangle nightly skipped"
