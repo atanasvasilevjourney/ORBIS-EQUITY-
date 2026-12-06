@@ -44,15 +44,24 @@ def _load_benchmark_series(
     min_bars: int,
     vendor: YahooCashEodVendor,
 ) -> pd.Series:
-    """Benchmark close series for regime tagging."""
-    if asset_class == "crypto" and "/" in symbol:
-        df = fetch_crypto_ohlcv(symbol, limit=min_bars)
-    else:
-        df = load_prices_dataframe(sb, symbol)
-        if len(df) < min_bars:
-            hist = vendor.fetch_history(symbol, min_bars=min_bars, country="US")
-            if hist:
-                df = _vendor_bars_to_frame(hist)
+    """Benchmark close series for regime tagging (optional — failures return empty)."""
+    try:
+        if asset_class == "crypto" and "/" in symbol:
+            df = fetch_crypto_ohlcv(symbol, limit=min_bars)
+        else:
+            df = load_prices_dataframe(sb, symbol)
+            if len(df) < min_bars:
+                hist = vendor.fetch_history(symbol, min_bars=min_bars, country="US")
+                if hist:
+                    df = _vendor_bars_to_frame(hist)
+    except Exception:
+        logger.warning(
+            "Regime benchmark unavailable for %s (%s); continuing without regime",
+            symbol,
+            asset_class,
+            exc_info=True,
+        )
+        return pd.Series(dtype=float)
     if df.empty:
         return pd.Series(dtype=float)
     return df["close"].astype(float)
@@ -141,23 +150,26 @@ def run_nightly(*, sb: Client | None = None) -> dict:
     sync_ema200_universe(sb)
     universe = fetch_all(sb, "ema200_universe", "symbol, asset_class, active", filters=lambda q: q.eq("active", True))
 
+    include_crypto = bool(cfg.get("universe", {}).get("include_crypto", False))
     eq_bm = cfg["regime"]["equity_benchmark"]
-    cr_bm = cfg["regime"]["crypto_benchmark"]
     spy_close = _load_benchmark_series(sb, eq_bm, asset_class="equity", min_bars=warmup, vendor=vendor)
-    btc_close = _load_benchmark_series(
-        sb, cr_bm.replace("-", "/"), asset_class="crypto", min_bars=min(warmup, 1000), vendor=vendor
-    )
-
     spy_regime = (
         compute_regime(spy_close, ema_period, history_min)
         if not spy_close.empty
         else pd.Series(dtype=object)
     )
-    btc_regime = (
-        compute_regime(btc_close, ema_period, history_min)
-        if not btc_close.empty
-        else pd.Series(dtype=object)
-    )
+    btc_regime = pd.Series(dtype=object)
+    if include_crypto:
+        cr_bm = cfg["regime"]["crypto_benchmark"]
+        btc_close = _load_benchmark_series(
+            sb,
+            cr_bm.replace("-", "/"),
+            asset_class="crypto",
+            min_bars=min(warmup, 1000),
+            vendor=vendor,
+        )
+        if not btc_close.empty:
+            btc_regime = compute_regime(btc_close, ema_period, history_min)
 
     all_rows: list[dict] = []
     missing = 0
@@ -171,6 +183,9 @@ def run_nightly(*, sb: Client | None = None) -> dict:
 
         symbol = entry["symbol"]
         asset_class = entry.get("asset_class") or "equity"
+
+        if asset_class == "crypto" and not include_crypto:
+            continue
 
         try:
             if asset_class == "crypto":
