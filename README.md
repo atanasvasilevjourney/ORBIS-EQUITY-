@@ -113,6 +113,25 @@ Without these secrets the nightly pipeline will fail immediately with a clear er
 Runs nightly via `.github/workflows/nightly-pipeline.yml`:
 universe → prices → fundamentals → financial reports → watchlist screener → F-Score → factor scores → portfolio loop → skew map → opening range → stock analysis → Quantropy → daily bias → TEMA/Carver cash → beta rotation → earnings → news
 
+## 200 EMA watchlist
+
+Single discretionary scan (not a signal). UI: `/ema200`. API: `GET /api/ema200` (auth session as deployed).
+
+| Field | Meaning |
+|-------|---------|
+| `state` | `WATCH` or `CONFIRMED` — `CONFIRMED` is experimental (reversal candle at the daily 200 EMA) |
+| `weeklyContext` | `ABOVE` or `BELOW` — last completed weekly close vs weekly EMA200; context badge only |
+| `setup` | Same value as `state` (legacy alias for automations) |
+| `watch` | Rows with `state === "WATCH"` |
+| `confirmed` | Rows with `state === "CONFIRMED"` |
+| `rows` | Union of `watch` and `confirmed` (desk mode may append non-list symbols) |
+
+Rules stay aligned between `src/lib/ema200Watchlist.ts` and `pipeline/ema200_scanner/watchlist.py`. Nightly job writes `above60`, `confirm_reversal`, and `weekly_above` after migration `038_ema200_watch_states.sql`.
+
+```bash
+PYTHONPATH=/workspace python -m pipeline.ema200_scanner.jobs.nightly
+```
+
 ## Health Sector
 
 Health Care names from the active universe with factor scores, F-Score, and watchlist state. Surfaced at `/health` via `GET /api/health`.

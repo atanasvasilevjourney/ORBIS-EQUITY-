@@ -28,6 +28,9 @@ describe("GET /api/ema200", () => {
               dist_atr: 0.35,
               ribbon_dist_atr: 0.35,
               days_above: 24,
+              above60: 0.92,
+              confirm_reversal: false,
+              weekly_above: true,
               ema200_slope: 0.001,
               rvol: 1.1,
               regime: "bull",
@@ -60,7 +63,8 @@ describe("GET /api/ema200", () => {
     expect(body.mode).toBe("watchlist_only");
     expect(body.watch).toHaveLength(1);
     expect(body.watch[0].symbol).toBe("AMZN");
-    expect(body.watch[0].setup).toBe("RETRACE_HELD");
+    expect(body.watch[0].state).toBe("WATCH");
+    expect(body.watch[0].weeklyContext).toBe("ABOVE");
     expect(body.watch[0].distUsd).toBeDefined();
   });
 
@@ -74,6 +78,9 @@ describe("GET /api/ema200", () => {
       dist_atr: "0.35",
       ribbon_dist_atr: "0.35",
       days_above: "24",
+      above60: "0.92",
+      confirm_reversal: false,
+      weekly_above: true,
       ema200_slope: "0.001",
       rvol: "1.1",
       regime: "bull",

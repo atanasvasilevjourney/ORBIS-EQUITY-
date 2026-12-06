@@ -31,6 +31,11 @@ watchlist:
   require_close_above_ema: true  # close held the level (not a breakdown)
   min_days_above: 20
   min_slope: 0.0
+  above60_min: 0.6               # close > EMA on ≥60% of last 60 sessions
+
+confirm:
+  touch_tolerance_atr: 0.25      # low tests EMA + tolerance (reversal at ribbon)
+  hammer_wick_body: 2.0          # hammer lower wick ≥ N × body; engulfing also qualifies
 
 filters:
   min_price: 5

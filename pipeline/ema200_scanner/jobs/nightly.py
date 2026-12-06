@@ -97,6 +97,13 @@ def _features_to_rows(symbol: str, feat: pd.DataFrame) -> list[dict]:
                 "ribbon_dist_atr": _num(row.get("ribbon_dist_atr")),
                 "rvol": _num(row.get("rvol")),
                 "days_above": int(row.get("days_above") or 0),
+                "above60": _num(row.get("above60")),
+                "confirm_reversal": bool(row.get("confirm_reversal"))
+                if pd.notna(row.get("confirm_reversal"))
+                else None,
+                "weekly_above": bool(row.get("weekly_above"))
+                if pd.notna(row.get("weekly_above"))
+                else None,
                 "regime": row.get("regime"),
             }
         )
@@ -198,6 +205,8 @@ def run_nightly(*, sb: Client | None = None) -> dict:
                 else:
                     regime_val = regime_lookup.iloc[-1]
 
+            wl = cfg.get("watchlist") or {}
+            confirm = cfg.get("confirm") or {}
             feat = compute_features_frame(
                 ohlcv,
                 ema_period=ema_period,
@@ -205,6 +214,9 @@ def run_nightly(*, sb: Client | None = None) -> dict:
                 history_min_bars=history_min,
                 slope_lookback=slope_lb,
                 regime=str(regime_val) if regime_val is not None else None,
+                above60_min=float(wl.get("above60_min", 0.6)),
+                confirm_touch_tolerance_atr=float(confirm.get("touch_tolerance_atr", 0.25)),
+                confirm_hammer_wick_body=float(confirm.get("hammer_wick_body", 2.0)),
             )
             # Keep a short tail so the desk can measure days-since-touch and the 1-day change.
             # EMA itself is still computed on the full warmed series above.

@@ -23,7 +23,7 @@ export const PB_EMA_DEFAULTS = {
   flipLookbackWeekly: 6,
   sparkBarsDaily: 90,
   sparkBarsWeekly: 52,
-  dualTimeframeBonus: 12,
+  dualTimeframeBonus: 0,
 } as const;
 
 export type PbTimeframe = "1d" | "1wk";
