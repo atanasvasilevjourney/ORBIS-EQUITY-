@@ -242,7 +242,8 @@ jobs:
   # ---------------------------------------------------------------------------
   compute-signals:
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    # EMA200 watchlist upsert can run ~30–60m on backfill days; keep headroom over prices-only desks.
+    timeout-minutes: 90
     needs: [ingest-prices, ingest-financial-reports, ingest-fundamentals]
     # A screener failure or a financial-reports timeout must not block signals.
     if: >-
@@ -394,11 +395,19 @@ jobs:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
 
+      - name: EMA200 watchlist features (unified WATCH / CONFIRMED)
+        id: ema200
+        continue-on-error: true
+        run: python -m pipeline.ema200_scanner.jobs.nightly
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+
       - name: Report optional desk failures
         if: always()
         run: |
           failed=0
-          for pair in digest:${{ steps.digest.outcome }} skew:${{ steps.skew.outcome }} orb:${{ steps.orb.outcome }} analysis:${{ steps.analysis.outcome }} quantropy:${{ steps.quantropy.outcome }} bias:${{ steps.bias.outcome }} perps:${{ steps.perps.outcome }} rotate:${{ steps.rotate.outcome }}; do
+          for pair in digest:${{ steps.digest.outcome }} skew:${{ steps.skew.outcome }} orb:${{ steps.orb.outcome }} analysis:${{ steps.analysis.outcome }} quantropy:${{ steps.quantropy.outcome }} bias:${{ steps.bias.outcome }} perps:${{ steps.perps.outcome }} rotate:${{ steps.rotate.outcome }} ema200:${{ steps.ema200.outcome }}; do
             name="${pair%%:*}"; outcome="${pair##*:}"
             if [ "$outcome" = "failure" ]; then
               echo "::warning title=Optional desk failed::$name failed; core signals still ran"
