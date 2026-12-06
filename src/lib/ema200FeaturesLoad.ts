@@ -11,13 +11,16 @@ export type Ema200FeatureDbRow = {
   dist_atr: number | null;
   ribbon_dist_atr: number | null;
   days_above: number | null;
+  above60: number | null;
+  confirm_reversal: boolean | null;
+  weekly_above: boolean | null;
   ema200_slope: number | null;
   rvol: number | null;
   regime: string | null;
 };
 
 const FEATURE_SELECT =
-  "symbol, bar_date, close, ema200, ema200_high, dist_atr, ribbon_dist_atr, days_above, ema200_slope, rvol, regime";
+  "symbol, bar_date, close, ema200, ema200_high, dist_atr, ribbon_dist_atr, days_above, above60, confirm_reversal, weekly_above, ema200_slope, rvol, regime";
 
 function subtractDays(iso: string, days: number): string {
   const d = new Date(`${iso.slice(0, 10)}T12:00:00Z`);

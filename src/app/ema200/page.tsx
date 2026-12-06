@@ -17,10 +17,9 @@ type ApiPayload = {
   universe: string;
   universeCount: number | null;
   shortlistAtr: number;
-  approachingMaxAtr: number;
   disclaimer: string;
   watch: Ema200TableRow[];
-  approaching: Ema200TableRow[];
+  confirmed: Ema200TableRow[];
   desk?: Ema200TableRow[];
   rows: Ema200TableRow[];
   dataSource?: string;
@@ -65,8 +64,8 @@ export default function Ema200WatchlistPage() {
     load();
   }, [load]);
 
-  const watch = data?.watch ?? data?.rows ?? [];
-  const approaching = data?.approaching ?? [];
+  const watch = data?.watch ?? [];
+  const confirmed = data?.confirmed ?? [];
   const deskOther = data?.desk ?? [];
   const deskScanActive = isFocusActive && Boolean(symbolsParam);
 
@@ -76,11 +75,11 @@ export default function Ema200WatchlistPage() {
 
       <ModuleHeader
         module="EMA200"
-        title={isFocusActive ? "MY WATCHLIST · EMA200" : "RETRACE WATCHLIST"}
+        title={isFocusActive ? "MY WATCHLIST · 200 EMA" : "200 EMA WATCHLIST"}
         description={
           isFocusActive
-            ? "Scanning your watchlist only. Ribbon distance via live Yahoo when needed. WATCH ≤1.5 ATR; names farther out still show under desk scan."
-            : `Scans ${deskLabel} (index desk). Not every stock on the NASDAQ exchange — venue ≠ universe. WATCH ≤1.5 ATR to the double EMA200 ribbon.`
+            ? "Your list scanned against one rule set: WATCH when price is at the daily 200 EMA ribbon with trend context; CONFIRMED (experimental) adds a reversal candle at the EMA. Weekly 200 EMA is context only."
+            : `Index desk ${deskLabel}. One discretionary scan — not a separate pullback or ATR retracement strategy. WATCH ≤${data?.shortlistAtr ?? 1.5} ATR to the double EMA200 ribbon.`
         }
         source="SP500 ∪ NDX-100 + supplements · EOD"
         accent="var(--accent-info)"
@@ -94,22 +93,22 @@ export default function Ema200WatchlistPage() {
 
       <p className="text-[10px] font-terminal text-[var(--text-muted)]">
         Universe: {isWatchlist ? `watchlist (${symbolsParam.split(",").filter(Boolean).length})` : deskLabel} · as
-        of {data?.asOfDate ?? "—"} · watch {watch.length} · approaching {approaching.length}
+        of {data?.asOfDate ?? "—"} · watch {watch.length} · confirmed {confirmed.length}
         {data?.dataSource === "prices_daily_live" ? " · live scan" : ""}
       </p>
       <p className="text-[10px] font-terminal text-[var(--text-muted)] border border-[var(--panel-border)] rounded px-3 py-2">
         {NASDAQ_VENUE_DISCLAIMER}
       </p>
 
-      <ModulePanel title="AT 200 EMA · ON WATCH" badge="≤1.5 ATR" accent="var(--accent-info)" source={`${watch.length} names`}>
+      <ModulePanel title="200 EMA · WATCH" badge="≤1.5 ATR" accent="var(--accent-info)" source={`${watch.length} names`}>
         {error ? (
           <EmptyState title="Failed to load watchlist" detail="Check API and Supabase connectivity." />
         ) : loading && !data ? (
-          <PanelLoadingSkeleton label="Loading EMA200 watchlist…" />
+          <PanelLoadingSkeleton label="Loading 200 EMA watchlist…" />
         ) : watch.length === 0 ? (
           <EmptyState
-            title="No retracements today"
-            detail="Nothing met the retrace + hold rules on the latest EOD bar, or nightly ema200_features has not run yet."
+            title="No names on watch"
+            detail="Nothing met WATCH rules on the latest EOD bar, or ema200_features has not run with migration 038 yet."
           />
         ) : (
           <Ema200WatchTable rows={watch} emptyDetail="" />
@@ -117,20 +116,20 @@ export default function Ema200WatchlistPage() {
       </ModulePanel>
 
       <ModulePanel
-        title="APPROACHING · PULLBACK FORMING"
-        badge={`1.5–${data?.approachingMaxAtr ?? 3} ATR`}
+        title="CONFIRMED (experimental)"
+        badge="reversal candle"
         accent="var(--accent-warning)"
-        source={`${approaching.length} names`}
+        source={`${confirmed.length} names`}
       >
         {loading && !data ? (
-          <PanelLoadingSkeleton label="Loading approaching names…" />
-        ) : approaching.length === 0 ? (
+          <PanelLoadingSkeleton label="Loading confirmed names…" />
+        ) : confirmed.length === 0 ? (
           <EmptyState
-            title="No names in the approach zone"
-            detail="Stocks extended above the ribbon but within 3 ATR often show up here before a touch (e.g. MA a few sessions before 30 Sep)."
+            title="No confirmed setups"
+            detail="CONFIRMED = WATCH plus bullish engulfing or hammer at the daily 200 EMA. Not validated as an edge — label only."
           />
         ) : (
-          <Ema200WatchTable rows={approaching} emptyDetail="" />
+          <Ema200WatchTable rows={confirmed} emptyDetail="" />
         )}
       </ModulePanel>
 
@@ -146,7 +145,7 @@ export default function Ema200WatchlistPage() {
             onClick={() => setDeskOtherOpen((o) => !o)}
             className="w-full text-left px-3 py-2 text-[10px] font-terminal text-[var(--text-muted)] border-b border-[var(--panel-border)] hover:bg-[var(--surface-alt)]"
           >
-            {deskOtherOpen ? "▼" : "▶"} Other names on your list ({deskOther.length}) — not in watch / approaching
+            {deskOtherOpen ? "▼" : "▶"} Other names on your list ({deskOther.length}) — outside WATCH / CONFIRMED
           </button>
           {deskOtherOpen && <Ema200WatchTable rows={deskOther} emptyDetail="" />}
         </ModulePanel>

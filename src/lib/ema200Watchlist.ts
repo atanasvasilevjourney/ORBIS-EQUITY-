@@ -1,4 +1,4 @@
-/** Discretionary EMA200 watchlist filters — keep aligned with ema200_scanner.yaml watchlist + touch.shortlist_atr */
+/** Unified 200 EMA watchlist — keep aligned with pipeline/ema200_scanner/watchlist.py */
 
 import { finiteNumber } from "@/lib/adjustOhlc";
 
@@ -6,6 +6,7 @@ export type Ema200WatchlistOpts = {
   shortlistAtr: number;
   minDaysAbove: number;
   minSlope: number;
+  above60Min: number;
   requireCloseAboveEma: boolean;
   requireUptrend: boolean;
 };
@@ -14,11 +15,17 @@ export const EMA200_DEFAULTS: Ema200WatchlistOpts = {
   shortlistAtr: 1.5,
   minDaysAbove: 20,
   minSlope: 0,
+  above60Min: 0.6,
   requireCloseAboveEma: true,
   requireUptrend: true,
 };
 
-export type Ema200Setup = "RETRACE_HELD" | "AT_EMA_HELD" | "NEAR_EMA";
+export type Ema200WatchState = "WATCH" | "CONFIRMED";
+
+/** @deprecated Use Ema200WatchState */
+export type Ema200Setup = Ema200WatchState;
+
+export type WeeklyContext = "ABOVE" | "BELOW" | null;
 
 /** Feature numbers may arrive as Postgres numeric strings. */
 export type Ema200Num = number | string | null;
@@ -32,7 +39,10 @@ export type Ema200FeatureRow = {
   dist_atr: Ema200Num;
   ribbon_dist_atr?: Ema200Num;
   days_above?: Ema200Num;
+  above60?: Ema200Num;
   ema200_slope?: Ema200Num;
+  confirm_reversal?: boolean | string | null;
+  weekly_above?: boolean | string | null;
   rvol?: Ema200Num;
   regime?: string | null;
 };
@@ -48,27 +58,51 @@ export function tradingViewUrl(symbol: string): string {
   return `https://www.tradingview.com/chart/?symbol=${encodeURIComponent(tv)}`;
 }
 
-export function classifyEma200Setup(
-  row: Ema200FeatureRow,
-  opts: Partial<Ema200WatchlistOpts> = {}
-): Ema200Setup | null {
+function isTruthyFlag(v: unknown): boolean {
+  return v === true || v === "t" || v === "true" || v === 1 || v === "1";
+}
+
+export function weeklyContextFromRow(row: Ema200FeatureRow): WeeklyContext {
+  const raw = row.weekly_above;
+  if (raw == null) return null;
+  if (isTruthyFlag(raw)) return "ABOVE";
+  if (raw === false || raw === "f" || raw === "false" || raw === "0") return "BELOW";
+  return null;
+}
+
+export function isEma200Watch(row: Ema200FeatureRow, opts: Partial<Ema200WatchlistOpts> = {}): boolean {
   const th = { ...EMA200_DEFAULTS, ...opts };
   const dist = watchlistDistAtr(row);
-  if (dist == null) return null;
-  if (dist > th.shortlistAtr) return null;
+  if (dist == null || dist > th.shortlistAtr) return false;
   const close = finiteNumber(row.close);
   const ema = finiteNumber(row.ema200);
-  if (close == null || ema == null) return null;
+  if (close == null || ema == null) return false;
 
   const held = close >= ema;
   const daysAbove = finiteNumber(row.days_above) ?? 0;
   const slope = finiteNumber(row.ema200_slope) ?? 0;
   const uptrend = daysAbove >= th.minDaysAbove && slope > th.minSlope;
+  const above60 = finiteNumber(row.above60);
+  const trendCtx = above60 != null && above60 >= th.above60Min;
 
-  if (th.requireUptrend && !uptrend) return null;
-  if (th.requireCloseAboveEma && !held) return null;
+  if (th.requireUptrend && !uptrend) return false;
+  if (th.requireCloseAboveEma && !held) return false;
+  return trendCtx;
+}
 
-  if (held && uptrend) return "RETRACE_HELD";
-  if (held) return "AT_EMA_HELD";
-  return "NEAR_EMA";
+export function classifyEma200State(
+  row: Ema200FeatureRow,
+  opts: Partial<Ema200WatchlistOpts> = {}
+): Ema200WatchState | null {
+  if (!isEma200Watch(row, opts)) return null;
+  if (isTruthyFlag(row.confirm_reversal)) return "CONFIRMED";
+  return "WATCH";
+}
+
+/** Alias kept for older imports */
+export function classifyEma200Setup(
+  row: Ema200FeatureRow,
+  opts: Partial<Ema200WatchlistOpts> = {}
+): Ema200WatchState | null {
+  return classifyEma200State(row, opts);
 }

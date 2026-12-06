@@ -6,7 +6,9 @@ export type Ema200TableRow = {
   symbol: string;
   companyName: string;
   indexTag: string | null;
-  setup: string;
+  state?: string;
+  setup?: string | null;
+  weeklyContext?: string | null;
   close: number | null;
   ema200: number | null;
   ema200High: number | null;
@@ -16,6 +18,7 @@ export type Ema200TableRow = {
   distDeltaAtr: number | null;
   daysSinceRibbonTouch: number | null;
   daysAbove: number | null;
+  above60?: number | null;
   ema200Slope: number | null;
   rvol: number | null;
   regime: string | null;
@@ -35,6 +38,42 @@ function fmtDelta(v: number | null): string {
   return `${sign}${v.toFixed(2)}`;
 }
 
+function StateBadge({ state }: { state?: string }) {
+  if (state === "CONFIRMED") {
+    return (
+      <span className="text-[9px] px-1.5 py-0.5 rounded bg-[var(--accent-bull)]/20 text-[var(--accent-bull)]">
+        CONFIRMED
+      </span>
+    );
+  }
+  if (state === "WATCH") {
+    return (
+      <span className="text-[9px] px-1.5 py-0.5 rounded bg-[var(--accent-info)]/15 text-[var(--accent-info)]">
+        WATCH
+      </span>
+    );
+  }
+  return null;
+}
+
+function WeeklyBadge({ ctx }: { ctx?: string | null }) {
+  if (ctx === "ABOVE") {
+    return (
+      <span className="text-[9px] px-1.5 py-0.5 rounded border border-[var(--panel-border)] text-[var(--text-muted)]">
+        Wk ↑
+      </span>
+    );
+  }
+  if (ctx === "BELOW") {
+    return (
+      <span className="text-[9px] px-1.5 py-0.5 rounded border border-[var(--panel-border)] text-[var(--text-muted)]">
+        Wk ↓
+      </span>
+    );
+  }
+  return <span className="text-[9px] text-[var(--text-muted)]">—</span>;
+}
+
 export function Ema200WatchTable({ rows, emptyDetail }: { rows: Ema200TableRow[]; emptyDetail: string }) {
   if (!rows.length) {
     return <p className="px-3 py-6 text-center text-xs text-[var(--text-muted)] font-terminal">{emptyDetail}</p>;
@@ -45,6 +84,8 @@ export function Ema200WatchTable({ rows, emptyDetail }: { rows: Ema200TableRow[]
         <thead>
           <tr className="text-[10px] text-[var(--text-muted)] tracking-widest border-b border-[var(--panel-border)] bg-[var(--panel-header)]">
             <th className="text-left px-3 py-2">TICKER</th>
+            <th className="text-left px-3 py-2">STATE</th>
+            <th className="text-left px-3 py-2">WK 200</th>
             <th className="text-left px-3 py-2">INDEX</th>
             <th className="text-right px-3 py-2">RIBBON ATR</th>
             <th className="text-right px-3 py-2">DIST $</th>
@@ -72,6 +113,12 @@ export function Ema200WatchTable({ rows, emptyDetail }: { rows: Ema200TableRow[]
                   {r.symbol}
                 </Link>
                 <div className="text-[10px] text-[var(--text-muted)] truncate max-w-[140px]">{r.companyName}</div>
+              </td>
+              <td className="px-3 py-2">
+                <StateBadge state={r.state ?? r.setup ?? undefined} />
+              </td>
+              <td className="px-3 py-2">
+                <WeeklyBadge ctx={r.weeklyContext} />
               </td>
               <td className="px-3 py-2 text-xs">{indexLabel(r.indexTag)}</td>
               <td className="px-3 py-2 text-right">{r.distAtr?.toFixed(2) ?? "—"}</td>

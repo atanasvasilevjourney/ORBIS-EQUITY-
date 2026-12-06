@@ -1,12 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
-  APPROACHING_MAX_ATR,
   daysSinceRibbonTouch,
-  isApproachingPullback,
   ribbonDistPct,
   ribbonDistUsd,
 } from "@/lib/ema200Distance";
-import { classifyEma200Setup } from "@/lib/ema200Watchlist";
 
 describe("ema200Distance", () => {
   it("computes USD distance above ribbon", () => {
@@ -27,20 +24,7 @@ describe("ema200Distance", () => {
     expect(daysSinceRibbonTouch(hist, "2026-09-30")).toBe(0);
   });
 
-  it("flags approaching names between 1.5 and max ATR", () => {
-    const row = {
-      symbol: "MA",
-      close: 562,
-      ema200: 539,
-      dist_atr: 2.5,
-      ribbon_dist_atr: 2.1,
-      days_above: 40,
-      ema200_slope: 0.01,
-    };
-    const setup = classifyEma200Setup(row);
-    expect(setup).toBeNull();
-    expect(isApproachingPullback(row, setup)).toBe(true);
+  it("computes ribbon dist percent", () => {
     expect(ribbonDistPct(562, 539, 544)).toBeGreaterThan(0);
-    expect(APPROACHING_MAX_ATR).toBe(3);
   });
 });

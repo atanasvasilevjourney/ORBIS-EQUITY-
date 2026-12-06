@@ -112,9 +112,9 @@ export default function TrendBandPage() {
   return (
     <div className="px-4 py-6 space-y-4">
       <ModuleHeader
-        module="PULLBACK"
-        title="pb_ema · EMA200 BAND PULLBACK"
-        description="Pullback into the pb_ema band: upper = EMA200(high), lower = EMA200(low). Scans daily and weekly (longer-term positioning). Green when the band is rising; invalidate on close below EMA200-of-lows. Built on the same Pine EMA200 seeding as the EMA200 watchlist — that desk scores proximity to the close/high ribbon; this scanner targets the high/low band pullbacks."
+        module="RESEARCH"
+        title="pb_ema · BAND HEURISTIC (research)"
+        description="Research-only pb_ema scan: EMA200(high) upper, EMA200(low) lower. Not the production 200 EMA watchlist on /ema200. Daily and weekly bars for exploration only — no weekly score bonus and no shared WATCH/CONFIRMED states."
         source="EOD + weekly · ema200_universe + ETFs/indices/crypto"
         accent="var(--accent-bull)"
       />
