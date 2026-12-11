@@ -8,10 +8,12 @@ Usage:
 """
 from __future__ import annotations
 
+import json
 import logging
 import sys
 from collections import defaultdict
 from dataclasses import dataclass
+from pathlib import Path
 
 from dotenv import load_dotenv
 from supabase import Client, create_client
@@ -31,6 +33,16 @@ logger = logging.getLogger(__name__)
 REPORT_TYPES = FINANCIAL_REPORT_TYPES
 BATCH_SIZE = 200
 CORE_TYPES = frozenset({"income", "balance", "cashflow"})
+DEFAULT_MIN_INCOME_COVERAGE = 0.85
+
+
+def load_min_income_coverage() -> float:
+    """Coverage floor shared by the step summary and the process exit code."""
+    cfg_path = Path(__file__).resolve().parents[2] / "shared" / "fundamentals_config.json"
+    if not cfg_path.is_file():
+        return DEFAULT_MIN_INCOME_COVERAGE
+    with cfg_path.open(encoding="utf-8") as fh:
+        return float(json.load(fh).get("financial_reports_min_coverage", DEFAULT_MIN_INCOME_COVERAGE))
 
 
 @dataclass
@@ -235,14 +247,7 @@ def run_financial_reports_ingest(sb: Client | None = None) -> FinancialReportsIn
         if r.get("report_type") == "income" and r.get("symbol") in set(symbols)
     }
     cov = len(sym_with_income) / max(1, len(symbols))
-    import json
-    from pathlib import Path
-
-    cfg_path = Path(__file__).resolve().parents[2] / "shared" / "fundamentals_config.json"
-    min_cov = 0.85
-    if cfg_path.is_file():
-        with cfg_path.open(encoding="utf-8") as fh:
-            min_cov = float(json.load(fh).get("financial_reports_min_coverage", 0.85))
+    min_cov = load_min_income_coverage()
     if symbols and cov < min_cov:
         gh_error(
             f"financial_reports coverage {cov:.1%} below {min_cov:.0%} "
@@ -318,10 +323,12 @@ def main() -> None:
         logger.error("=== Financial Reports Ingest FAILED: 0 rows upserted ===")
         sys.exit(1)
 
-    if result.income_coverage is not None and result.income_coverage < 0.85:
+    min_cov = load_min_income_coverage()
+    if result.income_coverage is not None and result.income_coverage < min_cov:
         logger.error(
-            "=== Financial Reports Ingest FAILED: income coverage %.1f%% ===",
+            "=== Financial Reports Ingest FAILED: income coverage %.1f%% (min %.0f%%) ===",
             result.income_coverage * 100,
+            min_cov * 100,
         )
         sys.exit(1)
 

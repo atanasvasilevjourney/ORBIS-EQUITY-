@@ -113,3 +113,49 @@ def test_main_exits_when_zero_rows(mock_run, mock_err):
         mod.main()
     assert exc.value.code == 1
     assert mock_err.called
+
+
+def _result(**overrides):
+    from pipeline.ingest.financial_reports import FinancialReportsIngestResult
+
+    base = dict(
+        sec_rows=3,
+        sec_symbols_ok=1,
+        sec_symbols_no_cik=0,
+        sec_coverage_full=1,
+        lse_ok=False,
+        lse_rows=0,
+        yahoo_symbols=0,
+        yahoo_rows=0,
+        merged_rows=3,
+        upserted=3,
+        lse_error=None,
+        income_coverage=0.90,
+    )
+    base.update(overrides)
+    return FinancialReportsIngestResult(**base)
+
+
+@patch("pipeline.ingest.financial_reports.gh_error")
+@patch("pipeline.ingest.financial_reports.run_financial_reports_ingest")
+@patch("pipeline.ingest.financial_reports.load_min_income_coverage", return_value=0.85)
+def test_main_exits_when_income_coverage_below_config(mock_min, mock_run, mock_err):
+    from pipeline.ingest import financial_reports as mod
+
+    mock_run.return_value = _result(income_coverage=0.728)
+    with pytest.raises(SystemExit) as exc:
+        mod.main()
+    assert exc.value.code == 1
+    assert mock_min.called
+
+
+@patch("pipeline.ingest.financial_reports.gh_error")
+@patch("pipeline.ingest.financial_reports.run_financial_reports_ingest")
+@patch("pipeline.ingest.financial_reports.load_min_income_coverage", return_value=0.85)
+def test_main_succeeds_when_income_coverage_meets_config(mock_min, mock_run, mock_err):
+    from pipeline.ingest import financial_reports as mod
+
+    mock_run.return_value = _result(income_coverage=0.90)
+    mod.main()
+    assert mock_err.called is False
+    assert mock_min.called
