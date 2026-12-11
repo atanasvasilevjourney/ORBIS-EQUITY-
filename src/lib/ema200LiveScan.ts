@@ -6,6 +6,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { scaleOhlc } from "@/lib/adjustOhlc";
 import { dropOpenCashSession } from "@/lib/cashSession";
 import { emaPineSeries } from "@/lib/chartEma";
+import { above60Series, isReversalCandleAtEma, weeklyAboveAtIndex } from "@/lib/ema200Confirm";
+import { isEma200Watch } from "@/lib/ema200Watchlist";
 import { EMA200_SYMBOL_SUPPLEMENTS } from "@/lib/ema200Config";
 import { fetchAll } from "@/lib/supabase/paginate";
 import { fetchYahooDaily } from "@/lib/yahooDaily";
@@ -31,6 +33,9 @@ export type LiveFeatureRow = {
   dist_atr: number | null;
   ribbon_dist_atr: number | null;
   days_above: number | null;
+  above60: number | null;
+  confirm_reversal: boolean | null;
+  weekly_above: boolean | null;
   ema200_slope: number | null;
   rvol: number | null;
   regime: string | null;
@@ -128,6 +133,7 @@ function featuresForSymbol(symbol: string, rawBars: Ohlc[]): LiveFeatureRow[] {
   const emaHigh = emaPineSeries(high, EMA_PERIOD);
   const atr = computeAtr(bars, ATR_PERIOD);
   const daysAbove = daysAboveSeries(close, ema);
+  const above60 = above60Series(close, ema);
 
   const rows: LiveFeatureRow[] = [];
   const start = Math.max(HISTORY_MIN - 1, bars.length - HISTORY_TAIL);
@@ -145,6 +151,21 @@ function featuresForSymbol(symbol: string, rawBars: Ohlc[]): LiveFeatureRow[] {
       const vavg = vsum / 20;
       rvol = vavg > 0 ? bars[i].volume / vavg : null;
     }
+    const prevBar = i > 0 ? bars[i - 1] : null;
+    const featRow = {
+      symbol,
+      close: close[i],
+      ema200: ema[i],
+      ema200_high: emaHigh[i],
+      dist_atr: distAtr,
+      ribbon_dist_atr: ribbonAtr,
+      days_above: daysAbove[i],
+      above60: above60[i],
+      ema200_slope: slope,
+    };
+    const watchOk = isEma200Watch(featRow);
+    const confirm =
+      watchOk && isReversalCandleAtEma(bars[i], prevBar, ema[i]!, atr[i]!);
     rows.push({
       symbol,
       bar_date: bars[i].date.slice(0, 10),
@@ -154,6 +175,9 @@ function featuresForSymbol(symbol: string, rawBars: Ohlc[]): LiveFeatureRow[] {
       dist_atr: distAtr,
       ribbon_dist_atr: ribbonAtr,
       days_above: daysAbove[i],
+      above60: above60[i],
+      confirm_reversal: confirm,
+      weekly_above: weeklyAboveAtIndex(bars, ema, i),
       ema200_slope: slope,
       rvol,
       regime: null,
