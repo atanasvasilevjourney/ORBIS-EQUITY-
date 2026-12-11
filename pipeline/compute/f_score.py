@@ -33,6 +33,7 @@ from dotenv import load_dotenv
 from supabase import create_client, Client
 
 from pipeline.config.settings import SupabaseConfig
+from pipeline.fundamentals.sector_class import is_financial_sector
 
 load_dotenv()
 
@@ -100,6 +101,9 @@ def compute_f_score_detail(
     balance_pri: dict | None,
     cashflow_cur: dict | None,
     balance_older: dict | None = None,
+    *,
+    sector: str | None = None,
+    industry: str | None = None,
 ) -> dict[str, Any] | None:
     """Compute F-Score with boolean component breakdown. Returns None if data insufficient."""
     if not income_cur or not balance_cur or not income_pri or not balance_pri:
@@ -151,22 +155,44 @@ def compute_f_score_detail(
         "weightedAverageShsOut"
     )
     components["no_dilution"] = bool(
-        shares_cur and shares_pri and shares_cur <= shares_pri
+        shares_cur
+        and shares_pri
+        and shares_cur > 0
+        and shares_pri > 0
+        and shares_cur <= shares_pri
     )
 
-    gm_cur = _safe_div(income_cur.get("grossProfit"), income_cur.get("revenue"))
-    gm_pri = _safe_div(income_pri.get("grossProfit"), income_pri.get("revenue"))
-    components["delta_gross_margin"] = (
-        gm_cur is not None and gm_pri is not None and gm_cur > gm_pri
-    )
+    financial = is_financial_sector(sector, industry)
+    applicable = list(COMPONENT_KEYS)
+    if financial:
+        components["delta_gross_margin"] = False
+        components["delta_asset_turnover"] = False
+        applicable = [k for k in COMPONENT_KEYS if k not in ("delta_gross_margin", "delta_asset_turnover")]
+    else:
+        gm_cur = _safe_div(income_cur.get("grossProfit"), income_cur.get("revenue"))
+        gm_pri = _safe_div(income_pri.get("grossProfit"), income_pri.get("revenue"))
+        components["delta_gross_margin"] = (
+            gm_cur is not None and gm_pri is not None and gm_cur > gm_pri
+        )
 
-    at_cur = _safe_div(income_cur.get("revenue"), total_assets_beg)
-    at_pri = _safe_div(income_pri.get("revenue"), prior_ta_beg)
-    components["delta_asset_turnover"] = (
-        at_cur is not None and at_pri is not None and at_cur > at_pri
-    )
+        avg_assets_cur = _safe_div(
+            (balance_cur.get("totalAssets") or 0) + (balance_pri.get("totalAssets") or 0),
+            2,
+        )
+        avg_assets_pri = _safe_div(
+            ((balance_older or balance_pri).get("totalAssets") or 0)
+            + (balance_pri.get("totalAssets") or 0),
+            2,
+        )
+        at_cur = _safe_div(income_cur.get("revenue"), avg_assets_cur)
+        at_pri = _safe_div(income_pri.get("revenue"), avg_assets_pri)
+        components["delta_asset_turnover"] = (
+            at_cur is not None and at_pri is not None and at_cur > at_pri
+        )
 
-    score = sum(1 for v in components.values() if v)
+    passed = sum(1 for k in applicable if components[k])
+    max_pts = len(applicable)
+    score = round(9 * passed / max_pts) if max_pts else 0
     return {
         "score": score,
         "components": components,
@@ -223,6 +249,13 @@ def _run_f_score(sb, run) -> None:
 
     symbol_rows = fetch_all(sb, "fundamentals_snapshot", "symbol")
     symbols = {r["symbol"] for r in symbol_rows}
+    universe = fetch_all(
+        sb,
+        "universe_members",
+        "symbol, sector, industry",
+        filters=lambda q: q.eq("is_active", True),
+    )
+    sector_map = {r["symbol"]: (r.get("sector"), r.get("industry")) for r in universe}
     logger.info("Computing F-Score for %d symbols", len(symbols))
 
     logger.info("Pre-fetching financial reports...")
@@ -256,6 +289,7 @@ def _run_f_score(sb, run) -> None:
             balance_older = balance[2] if len(balance) > 2 else None
             cashflow_cur = cashflow[0] if cashflow else None
 
+            sec, ind = sector_map.get(symbol, (None, None))
             detail = compute_f_score_detail(
                 income_cur,
                 income_pri,
@@ -263,6 +297,8 @@ def _run_f_score(sb, run) -> None:
                 balance_pri,
                 cashflow_cur,
                 balance_older,
+                sector=sec,
+                industry=ind,
             )
             if detail is not None:
                 f = int(detail["score"])
@@ -296,23 +332,50 @@ def _run_f_score(sb, run) -> None:
     run.set_headline(f"{computed} scored · {dist[:120]}")
     run.set_row_counts(scored=computed, updates=len(updates))
 
-    from pipeline.utils.ci_log import append_step_summary_json, gh_error
+    from pipeline.utils.ci_log import append_step_summary_json, gh_error, gh_warning
+    from pipeline.utils.financial_reports_health import (
+        count_financial_report_rows,
+        f_score_degradation_allowed,
+        financial_reports_latest_known_on,
+    )
 
     if computed == 0:
+        report_rows = count_financial_report_rows(sb)
+        report_known = financial_reports_latest_known_on(sb)
+        degrade_ok, degrade_reason = f_score_degradation_allowed(sb, as_of=as_of)
+        summary = {
+            "scored": 0,
+            "universe_symbols": len(symbols),
+            "income_symbols": len(income_reports),
+            "balance_symbols": len(balance_reports),
+            "cashflow_symbols": len(cashflow_reports),
+            "financial_report_rows": report_rows,
+            "financial_reports_latest_known_on": (
+                report_known.isoformat() if report_known else None
+            ),
+            "degraded": degrade_ok,
+            "degrade_reason": degrade_reason,
+        }
+        append_step_summary_json("F-Score compute", summary)
+
+        if degrade_ok:
+            msg = (
+                "F-Score scored 0 symbols this run — keeping prior snapshot "
+                f"({degrade_reason}). "
+                f"DB rows={report_rows}, income/balance/cashflow symbol groups="
+                f"{len(income_reports)}/{len(balance_reports)}/{len(cashflow_reports)}."
+            )
+            gh_warning(msg)
+            logger.warning(msg)
+            run.mark_partial("degraded: reused prior F-Score snapshot")
+            run.set_headline(f"0 new scores — reused prior snapshot ({degrade_reason[:80]})")
+            return
+
         msg = (
-            "F-Score scored 0 symbols — financial_reports may be empty "
+            "F-Score scored 0 symbols — financial_reports may be empty or too stale "
             f"(income symbols={len(income_reports)}, balance={len(balance_reports)}, "
-            f"cashflow={len(cashflow_reports)}). Renew LSE_API_KEY or run financial_reports ingest."
-        )
-        append_step_summary_json(
-            "F-Score compute",
-            {
-                "scored": 0,
-                "universe_symbols": len(symbols),
-                "income_symbols": len(income_reports),
-                "balance_symbols": len(balance_reports),
-                "cashflow_symbols": len(cashflow_reports),
-            },
+            f"cashflow={len(cashflow_reports)}, db_rows={report_rows}). "
+            "Renew LSE_API_KEY or run financial_reports ingest."
         )
         gh_error(msg)
         run.mark_partial("zero scores")

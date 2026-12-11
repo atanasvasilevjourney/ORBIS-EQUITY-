@@ -44,15 +44,24 @@ def _load_benchmark_series(
     min_bars: int,
     vendor: YahooCashEodVendor,
 ) -> pd.Series:
-    """Benchmark close series for regime tagging."""
-    if asset_class == "crypto" and "/" in symbol:
-        df = fetch_crypto_ohlcv(symbol, limit=min_bars)
-    else:
-        df = load_prices_dataframe(sb, symbol)
-        if len(df) < min_bars:
-            hist = vendor.fetch_history(symbol, min_bars=min_bars, country="US")
-            if hist:
-                df = _vendor_bars_to_frame(hist)
+    """Benchmark close series for regime tagging (optional — failures return empty)."""
+    try:
+        if asset_class == "crypto" and "/" in symbol:
+            df = fetch_crypto_ohlcv(symbol, limit=min_bars)
+        else:
+            df = load_prices_dataframe(sb, symbol)
+            if len(df) < min_bars:
+                hist = vendor.fetch_history(symbol, min_bars=min_bars, country="US")
+                if hist:
+                    df = _vendor_bars_to_frame(hist)
+    except Exception:
+        logger.warning(
+            "Regime benchmark unavailable for %s (%s); continuing without regime",
+            symbol,
+            asset_class,
+            exc_info=True,
+        )
+        return pd.Series(dtype=float)
     if df.empty:
         return pd.Series(dtype=float)
     return df["close"].astype(float)
@@ -97,6 +106,13 @@ def _features_to_rows(symbol: str, feat: pd.DataFrame) -> list[dict]:
                 "ribbon_dist_atr": _num(row.get("ribbon_dist_atr")),
                 "rvol": _num(row.get("rvol")),
                 "days_above": int(row.get("days_above") or 0),
+                "above60": _num(row.get("above60")),
+                "confirm_reversal": bool(row.get("confirm_reversal"))
+                if pd.notna(row.get("confirm_reversal"))
+                else None,
+                "weekly_above": bool(row.get("weekly_above"))
+                if pd.notna(row.get("weekly_above"))
+                else None,
                 "regime": row.get("regime"),
             }
         )
@@ -134,23 +150,26 @@ def run_nightly(*, sb: Client | None = None) -> dict:
     sync_ema200_universe(sb)
     universe = fetch_all(sb, "ema200_universe", "symbol, asset_class, active", filters=lambda q: q.eq("active", True))
 
+    include_crypto = bool(cfg.get("universe", {}).get("include_crypto", False))
     eq_bm = cfg["regime"]["equity_benchmark"]
-    cr_bm = cfg["regime"]["crypto_benchmark"]
     spy_close = _load_benchmark_series(sb, eq_bm, asset_class="equity", min_bars=warmup, vendor=vendor)
-    btc_close = _load_benchmark_series(
-        sb, cr_bm.replace("-", "/"), asset_class="crypto", min_bars=min(warmup, 1000), vendor=vendor
-    )
-
     spy_regime = (
         compute_regime(spy_close, ema_period, history_min)
         if not spy_close.empty
         else pd.Series(dtype=object)
     )
-    btc_regime = (
-        compute_regime(btc_close, ema_period, history_min)
-        if not btc_close.empty
-        else pd.Series(dtype=object)
-    )
+    btc_regime = pd.Series(dtype=object)
+    if include_crypto:
+        cr_bm = cfg["regime"]["crypto_benchmark"]
+        btc_close = _load_benchmark_series(
+            sb,
+            cr_bm.replace("-", "/"),
+            asset_class="crypto",
+            min_bars=min(warmup, 1000),
+            vendor=vendor,
+        )
+        if not btc_close.empty:
+            btc_regime = compute_regime(btc_close, ema_period, history_min)
 
     all_rows: list[dict] = []
     missing = 0
@@ -164,6 +183,9 @@ def run_nightly(*, sb: Client | None = None) -> dict:
 
         symbol = entry["symbol"]
         asset_class = entry.get("asset_class") or "equity"
+
+        if asset_class == "crypto" and not include_crypto:
+            continue
 
         try:
             if asset_class == "crypto":
@@ -198,6 +220,8 @@ def run_nightly(*, sb: Client | None = None) -> dict:
                 else:
                     regime_val = regime_lookup.iloc[-1]
 
+            wl = cfg.get("watchlist") or {}
+            confirm = cfg.get("confirm") or {}
             feat = compute_features_frame(
                 ohlcv,
                 ema_period=ema_period,
@@ -205,6 +229,9 @@ def run_nightly(*, sb: Client | None = None) -> dict:
                 history_min_bars=history_min,
                 slope_lookback=slope_lb,
                 regime=str(regime_val) if regime_val is not None else None,
+                above60_min=float(wl.get("above60_min", 0.6)),
+                confirm_touch_tolerance_atr=float(confirm.get("touch_tolerance_atr", 0.25)),
+                confirm_hammer_wick_body=float(confirm.get("hammer_wick_body", 2.0)),
             )
             # Keep a short tail so the desk can measure days-since-touch and the 1-day change.
             # EMA itself is still computed on the full warmed series above.

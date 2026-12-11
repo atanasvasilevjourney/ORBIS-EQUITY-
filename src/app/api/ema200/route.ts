@@ -4,7 +4,6 @@ import { fetchAll } from "@/lib/supabase/paginate";
 import { isMissingRelation } from "@/lib/supabase/errors";
 import {
   daysSinceRibbonTouch,
-  isApproachingPullback,
   ribbonDistAtr,
   ribbonDistPct,
   ribbonDistUsd,
@@ -18,9 +17,11 @@ import { parseSymbolsQueryParam } from "@/lib/symbolsQuery";
 import { resolveUniverseDesk } from "@/lib/resolveIndexDesk";
 import {
   EMA200_DEFAULTS,
-  classifyEma200Setup,
+  classifyEma200State,
   tradingViewUrl,
+  weeklyContextFromRow,
   type Ema200FeatureRow,
+  type Ema200WatchState,
 } from "@/lib/ema200Watchlist";
 
 export const revalidate = 900;
@@ -36,6 +37,9 @@ type FeatureDbRow = {
   dist_atr: number | null;
   ribbon_dist_atr: number | null;
   days_above: number | null;
+  above60: number | null;
+  confirm_reversal: boolean | null;
+  weekly_above: boolean | null;
   ema200_slope: number | null;
   rvol: number | null;
   regime: string | null;
@@ -65,6 +69,7 @@ function coerceFeature(r: FeatureDbRow): FeatureDbRow {
     dist_atr: finiteNumber(r.dist_atr),
     ribbon_dist_atr: finiteNumber(r.ribbon_dist_atr),
     days_above: finiteNumber(r.days_above),
+    above60: finiteNumber(r.above60),
     ema200_slope: finiteNumber(r.ema200_slope),
     rvol: finiteNumber(r.rvol),
   };
@@ -96,7 +101,6 @@ function mapRow(
     uMap: Map<string, UniverseRow>;
     fMap: Map<string, FundRow>;
     indexMap: Map<string, string | null>;
-    retraceOnly: boolean;
     deskScan: boolean;
   }
 ) {
@@ -109,14 +113,16 @@ function mapRow(
     dist_atr: r.dist_atr,
     ribbon_dist_atr: r.ribbon_dist_atr,
     days_above: r.days_above,
+    above60: r.above60,
+    confirm_reversal: r.confirm_reversal,
+    weekly_above: r.weekly_above,
     ema200_slope: r.ema200_slope,
     rvol: r.rvol,
     regime: r.regime,
   };
-  const setup = classifyEma200Setup(feat, opts);
-  const onWatch = setup != null && (!ctx.retraceOnly || setup === "RETRACE_HELD");
-  const approaching = isApproachingPullback(feat, setup);
-  if (!onWatch && !approaching && !ctx.deskScan) return null;
+  const state = classifyEma200State(feat, opts);
+  const onList = state != null;
+  if (!onList && !ctx.deskScan) return null;
 
   const prev = priorBar(ctx.history, ctx.asOfDate);
   const prevFeat: Ema200FeatureRow | null = prev
@@ -128,6 +134,7 @@ function mapRow(
         dist_atr: prev.dist_atr,
         ribbon_dist_atr: prev.ribbon_dist_atr,
         days_above: prev.days_above,
+        above60: prev.above60,
         ema200_slope: prev.ema200_slope,
       }
     : null;
@@ -139,6 +146,7 @@ function mapRow(
   const u = ctx.uMap.get(r.symbol);
   const f = ctx.fMap.get(r.symbol);
   const tag = ctx.indexMap.get(r.symbol);
+  const weeklyContext = weeklyContextFromRow(feat);
 
   return {
     symbol: r.symbol,
@@ -147,8 +155,10 @@ function mapRow(
     country: u?.country ?? "US",
     indexTag: tag ?? null,
     barDate: r.bar_date,
-    lane: onWatch ? "watch" : approaching ? "approaching" : "desk",
-    setup: setup ?? (ctx.deskScan ? "SCAN" : "APPROACHING"),
+    lane: onList ? "watchlist" : "desk",
+    state: (state ?? "DESK") as Ema200WatchState | "DESK",
+    setup: state ?? (ctx.deskScan ? "SCAN" : null),
+    weeklyContext,
     close: r.close,
     ema200: r.ema200,
     ema200High: r.ema200_high,
@@ -168,6 +178,7 @@ function mapRow(
       ctx.asOfDate
     ),
     daysAbove: r.days_above,
+    above60: r.above60,
     ema200Slope: r.ema200_slope,
     rvol: r.rvol,
     regime: r.regime,
@@ -192,7 +203,6 @@ export async function GET(req: NextRequest) {
         : null;
     const deskScan = sp.get("desk") === "1" || deskSymbols.length > 0;
     const showAllNear = sp.get("near") === "1" || deskScan;
-    const retraceOnly = deskScan ? false : sp.get("near") !== "1";
 
     let features: FeatureDbRow[] = [];
     let dataSource: "ema200_features" | "prices_daily_live" = "ema200_features";
@@ -212,7 +222,6 @@ export async function GET(req: NextRequest) {
         console.error("EMA200 live scan failed:", liveErr);
       }
     } else if (deskSymbols.length) {
-      // Recompute watchlist symbols from adjusted history when cached ribbon can be stale.
       try {
         const extra = await computeEma200FeaturesForSymbols(sb, deskSymbols);
         if (extra.length) {
@@ -230,10 +239,10 @@ export async function GET(req: NextRequest) {
         mode: "watchlist_only",
         asOfDate: null,
         disclaimer:
-          "No EMA200 feature rows yet. Apply supabase migrations 021 + 026 in the SQL editor, run pipeline.ema200_scanner.jobs.nightly, or ensure prices_daily has at least 200 adjusted sessions per symbol.",
+          "No EMA200 feature rows yet. Apply supabase migrations 021 + 026 + 038, run pipeline.ema200_scanner.jobs.nightly, or ensure prices_daily has at least 200 adjusted sessions per symbol.",
         rows: [],
         watch: [],
-        approaching: [],
+        confirmed: [],
       });
     }
 
@@ -246,7 +255,7 @@ export async function GET(req: NextRequest) {
         disclaimer: "EMA200 features had no usable bar dates.",
         rows: [],
         watch: [],
-        approaching: [],
+        confirmed: [],
       });
     }
     const latestDate = scan.asOfDate;
@@ -282,7 +291,7 @@ export async function GET(req: NextRequest) {
     });
 
     const opts = showAllNear
-      ? { ...EMA200_DEFAULTS, requireUptrend: false, requireCloseAboveEma: false }
+      ? { ...EMA200_DEFAULTS, requireUptrend: false, requireCloseAboveEma: false, above60Min: 0 }
       : EMA200_DEFAULTS;
 
     const [universe, fundamentals] = await Promise.all([
@@ -302,7 +311,7 @@ export async function GET(req: NextRequest) {
     const fMap = new Map(fundamentals.map((f) => [f.symbol, f]));
 
     const historyBySymbol = groupHistoryBySymbol(features);
-    const ctxBase = { asOfDate: latestDate, uMap, fMap, indexMap, retraceOnly, deskScan };
+    const ctxBase = { asOfDate: latestDate, uMap, fMap, indexMap, deskScan };
 
     const mapped = latestRows
       .map((r) =>
@@ -313,12 +322,13 @@ export async function GET(req: NextRequest) {
       )
       .filter(Boolean) as NonNullable<ReturnType<typeof mapRow>>[];
 
-    const watch = mapped
-      .filter((r) => r.lane === "watch")
+    const listRows = mapped.filter((r) => r.state === "WATCH" || r.state === "CONFIRMED");
+    const watch = listRows
+      .filter((r) => r.state === "WATCH")
       .sort((a, b) => (a.distAtr ?? 99) - (b.distAtr ?? 99))
       .slice(0, limit);
-    const approaching = mapped
-      .filter((r) => r.lane === "approaching")
+    const confirmed = listRows
+      .filter((r) => r.state === "CONFIRMED")
       .sort((a, b) => (a.distAtr ?? 99) - (b.distAtr ?? 99))
       .slice(0, limit);
     const deskRows = deskScan
@@ -327,7 +337,9 @@ export async function GET(req: NextRequest) {
           .sort((a, b) => (a.distAtr ?? 99) - (b.distAtr ?? 99))
       : [];
 
-    const rowsOnlyWatch = sp.get("approaching") !== "1";
+    const rows = deskScan
+      ? [...watch, ...confirmed, ...deskRows].slice(0, limit)
+      : [...watch, ...confirmed].slice(0, limit);
 
     return NextResponse.json({
       mode: deskScan ? "desk_scan" : "watchlist_only",
@@ -336,16 +348,15 @@ export async function GET(req: NextRequest) {
       universeCount: deskSymbols.length || allowedSymbols.size || null,
       deskSymbols: deskSymbols.length ? deskSymbols : undefined,
       shortlistAtr: EMA200_DEFAULTS.shortlistAtr,
-      approachingMaxAtr: 3,
       disclaimer:
         dataSource === "prices_daily_live"
-          ? "Live scan from prices_daily (ema200_features table missing or empty). Run migration 021 + nightly job for cached features. WATCH ≤1.5 ATR ribbon; APPROACHING 1.5–3 ATR."
-          : "S&P 500 + Nasdaq-100 only. WATCH = at the ribbon (≤1.5 ATR). APPROACHING = still extended but closing in (1.5–3 ATR) with uptrend intact. Dist Δ = change vs prior session (negative = closer). Days since touch = sessions since last ≤1.5 ATR ribbon tag.",
+          ? "Live scan from prices_daily. Apply migration 038 + nightly job for cached confirm/weekly fields. Single 200 EMA watchlist: WATCH (≤1.5 ATR ribbon, trend context) and CONFIRMED (experimental reversal candle)."
+          : "S&P 500 + Nasdaq-100. Single 200 EMA watchlist — WATCH = at ribbon with trend context; CONFIRMED (experimental) = reversal candle at EMA. weeklyContext = last completed week vs weekly EMA200 (badge only).",
       dataSource,
-      filter: showAllNear ? "near_ema_relaxed" : "retrace_held_only",
-      rows: deskScan ? [...watch, ...approaching, ...deskRows].slice(0, limit) : rowsOnlyWatch ? watch : approaching,
+      filter: showAllNear ? "near_ema_relaxed" : "unified_watchlist",
+      rows,
       watch,
-      approaching,
+      confirmed,
       desk: deskRows,
     });
   } catch (err) {

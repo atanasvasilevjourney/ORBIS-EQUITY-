@@ -4,11 +4,16 @@ import { fetchAll } from "@/lib/supabase/paginate";
 import { evaluateFreshness } from "@/lib/freshness";
 import {
   computePostureLabel,
-  computePosturePillars,
   computePostureScore,
   isPostureBriefStale,
+  isTrendRadarRowStale,
+  radarParticipationPillars,
   sectorLeaders,
 } from "@/lib/postureDesk";
+import { resolveStoredPosture } from "@/lib/postureComposite";
+import { fetchSessionQuotes } from "@/lib/sessionQuotes";
+import { countAdvancersDecliners } from "@/lib/liveBreadth";
+import { buildBreadthBlock } from "@/lib/breadthLabels";
 
 export const revalidate = 900;
 
@@ -23,11 +28,13 @@ export async function GET() {
       .limit(1)
       .maybeSingle();
 
-    const radar = await fetchAll<{ state: number; quality_rank: number; z_mom: number | null; symbol: string }>(
-      sb,
-      "trend_radar",
-      "symbol, state, quality_rank, z_mom"
-    );
+    const radarRaw = await fetchAll<{
+      state: number;
+      quality_rank: number;
+      z_mom: number | null;
+      symbol: string;
+      computed_at: string | null;
+    }>(sb, "trend_radar", "symbol, state, quality_rank, z_mom, computed_at");
 
     const universe = await fetchAll<{ symbol: string; sector: string | null }>(
       sb,
@@ -36,11 +43,26 @@ export async function GET() {
       (q) => q.eq("is_active", true)
     );
 
+    const { data: pxRow } = await sb
+      .from("prices_daily")
+      .select("date")
+      .order("date", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    const pricesAsOf = pxRow?.date?.slice?.(0, 10) ?? null;
+    const activeSet = new Set(universe.map((u) => u.symbol));
+    const radar = radarRaw.filter(
+      (r) => activeSet.has(r.symbol) && !isTrendRadarRowStale(r.computed_at, pricesAsOf)
+    );
+
     const total = radar.length;
     const greens = radar.filter((r) => r.state === 1).length;
     const reds = radar.filter((r) => r.state === -1).length;
-    const decliners = radar.filter((r) => (r.z_mom ?? 0) < 0).length;
-    const advancers = radar.filter((r) => (r.z_mom ?? 0) > 0).length;
+    const quotes = await fetchSessionQuotes(
+      sb,
+      radar.map((r) => r.symbol)
+    );
+    const { advancers, decliners } = countAdvancersDecliners(radar, quotes);
     const avgRank = total > 0
       ? Math.round(radar.reduce((s, r) => s + r.quality_rank, 0) / total)
       : 0;
@@ -49,13 +71,6 @@ export async function GET() {
       ? brief.inputs as Record<string, unknown>
       : {};
 
-    const { data: pxRow } = await sb
-      .from("prices_daily")
-      .select("date")
-      .order("date", { ascending: false })
-      .limit(1)
-      .maybeSingle();
-    const pricesAsOf = pxRow?.date?.slice?.(0, 10) ?? null;
     const freshVerdict = evaluateFreshness(pricesAsOf ?? brief?.asof_date ?? null, pricesAsOf);
     const stale = freshVerdict.stale;
 
@@ -64,14 +79,28 @@ export async function GET() {
     const postureBriefStale = isPostureBriefStale(briefAsOf, pricesAsOf);
     const onListPct = total > 0 ? Math.round((greens / total) * 100) : 0;
     const liveAdvancers = total > 0 ? Math.round((advancers / total) * 100) : null;
-    const livePosture = liveAdvancers != null ? computePostureScore(liveAdvancers) : null;
-    const liveLabel = livePosture != null ? computePostureLabel(livePosture) : null;
     const liveSectors = sectorLeaders(radar, universe);
     const pillarsStored = inputs.posture_pillars as Record<string, unknown> | undefined;
-    const livePillars =
-      liveAdvancers != null
-        ? computePosturePillars(liveAdvancers, radar, avgRank, onListPct)
-        : null;
+    const storedPosture = resolveStoredPosture(inputs);
+    const liveAux =
+      liveAdvancers != null ? radarParticipationPillars(liveAdvancers, radar, onListPct) : null;
+    const mergedPillars =
+      storedPosture.pillars && liveAux
+        ? { ...storedPosture.pillars, ...liveAux }
+        : storedPosture.pillars ?? null;
+
+    const posture =
+      !postureBriefStale && storedPosture.score != null
+        ? storedPosture.score
+        : liveAdvancers != null
+          ? computePostureScore(liveAdvancers)
+          : null;
+    const postureLabel =
+      !postureBriefStale && storedPosture.label
+        ? storedPosture.label
+        : posture != null
+          ? computePostureLabel(posture)
+          : null;
 
     return NextResponse.json({
       asOfDate: pricesAsOf ?? briefAsOf,
@@ -80,26 +109,18 @@ export async function GET() {
       postureBriefAsOf: briefAsOf,
       postureBriefStale,
       briefText: postureBriefStale ? null : brief?.brief ?? null,
-      posture: livePosture,
-      postureLabel: liveLabel,
-      breadth: {
+      posture,
+      postureBasis: storedPosture.score != null ? "composite" : "advancers_pct_fallback",
+      postureDefinition:
+        "Composite posture blends breadth, trend, index trend, 52-week highs/lows, and risk regime (see shared/posture_composite.json).",
+      postureLabel,
+      breadth: buildBreadthBlock({
         total,
-        /** Names on the module-1 watchlist (day ≥ +4%, vol ≥ 2× avg). */
         onList: greens,
-        onListPct: total > 0 ? Math.round((greens / total) * 100) : 0,
-        /** Names with a down day (close below prior close). */
-        downDay: decliners,
-        downDayPct: total > 0 ? Math.round((decliners / total) * 100) : 0,
         onListDown: reds,
-        onListDownPct: total > 0 ? Math.round((reds / total) * 100) : 0,
-        /** Share of universe up on the day — matches pipeline posture. */
-        advancersPct: total > 0 ? Math.round((advancers / total) * 100) : 0,
-        /** @deprecated Use onListPct — old label implied market breadth. */
-        greens,
-        reds,
-        pctGreen: total > 0 ? Math.round((greens / total) * 100) : 0,
-        pctRed: total > 0 ? Math.round((reds / total) * 100) : 0,
-      },
+        downDay: decliners,
+        advancers,
+      }),
       avgRank,
       bestSector:
         postureBriefStale || !breadth?.best_sector
@@ -110,7 +131,8 @@ export async function GET() {
           ? liveSectors.worstSector
           : (breadth.worst_sector as string),
       regionBreadth: inputs.region_breadth ?? {},
-      posturePillars: postureBriefStale || !pillarsStored ? livePillars : pillarsStored,
+      posturePillars:
+        postureBriefStale || !pillarsStored ? mergedPillars : { ...(pillarsStored as object), ...liveAux },
       stale,
       signalsSuppressed: freshVerdict.signalsSuppressed,
       expectedEodDate: freshVerdict.expectedEodDate,

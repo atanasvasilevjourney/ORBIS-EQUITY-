@@ -113,6 +113,25 @@ Without these secrets the nightly pipeline will fail immediately with a clear er
 Runs nightly via `.github/workflows/nightly-pipeline.yml`:
 universe → prices → fundamentals → financial reports → watchlist screener → F-Score → factor scores → portfolio loop → skew map → opening range → stock analysis → Quantropy → daily bias → TEMA/Carver cash → beta rotation → earnings → news
 
+## 200 EMA watchlist
+
+Single discretionary scan (not a signal). UI: `/ema200`. API: `GET /api/ema200` (auth session as deployed).
+
+| Field | Meaning |
+|-------|---------|
+| `state` | `WATCH` or `CONFIRMED` — `CONFIRMED` is experimental (reversal candle at the daily 200 EMA) |
+| `weeklyContext` | `ABOVE` or `BELOW` — last completed weekly close vs weekly EMA200; context badge only |
+| `setup` | Same value as `state` (legacy alias for automations) |
+| `watch` | Rows with `state === "WATCH"` |
+| `confirmed` | Rows with `state === "CONFIRMED"` |
+| `rows` | Union of `watch` and `confirmed` (desk mode may append non-list symbols) |
+
+Rules stay aligned between `src/lib/ema200Watchlist.ts` and `pipeline/ema200_scanner/watchlist.py`. Nightly job writes `above60`, `confirm_reversal`, and `weekly_above` after migration `038_ema200_watch_states.sql`.
+
+```bash
+PYTHONPATH=/workspace python -m pipeline.ema200_scanner.jobs.nightly
+```
+
 ## Health Sector
 
 Health Care names from the active universe with factor scores, F-Score, and watchlist state. Surfaced at `/health` via `GET /api/health`.
@@ -312,4 +331,24 @@ Each input is cross-sectionally percentile-ranked on its own (0–100, average r
 
 All routes under `/api/*` are readable by the UI. External access requires the `x-api-key` header when `API_SECRET` is set.
 
-The UI is recognised by the browser's `Sec-Fetch-Site` header, which any non-browser client can also send, so this is a convenience gate and not authentication. In production with no `API_SECRET`, requests that do not look like browser fetches are refused. Put real auth in front of the app if the data must be private.
+The UI is recognised by the browser's `Sec-Fetch-Site: same-origin` header on same-site fetches. Any other client without the header receives **HTTP 401** when `API_SECRET` is set in production — this is intentional (see `src/middleware.ts`), not a broken route. Unauthenticated market-report builders must set `x-api-key: $API_SECRET` or call through the public web UI origin.
+
+The gate is a shared secret, not full authentication. In production with no `API_SECRET`, requests that do not look like browser fetches are refused. Put real auth in front of the app if the data must be private.
+
+### Quote freshness on JSON APIs
+
+Screener, fundamentals, and dashboard routes overlay **`prices_daily`** session closes on top of snapshot fields:
+
+| Field | Meaning |
+|-------|---------|
+| `price` / `dayPct` | Latest ingested EOD close and close-to-close % |
+| `priceAsOf` | Session date (`YYYY-MM-DD`) for that quote |
+| `quoteStale` | `true` when the bar is more than one NYSE session behind the expected EOD |
+| `snapshotPrice` | Vendor value in `fundamentals_snapshot` (may lag) |
+| `marketCapImpliedFromPrice` | Market cap recomputed from live price × implied shares |
+| `optionsFlowProxy` | `{ value, isProxy: true, definition }` — **price × volume**, not options tape |
+| `breadth.onList` / `greens` | Watchlist names (+4% & 2× vol), **not** market advancers |
+| `breadth.advancersPct` | Share of universe up on the latest session close |
+| `postureBasis` | Always `advancers_pct` — posture equals that percentage (0–100) |
+| `sectorBreadth` | Per-sector advancers % and avg session return (tape-based best/worst sectors) |
+| `priceVendorMismatch` | Vendor snapshot price differed from `prices_daily` by more than 15% |

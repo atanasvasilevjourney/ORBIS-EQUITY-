@@ -6,6 +6,7 @@ import pandas as pd
 
 from pipeline.compute.atr_risk import compute_atr
 from pipeline.ema200_scanner.indicators.ema import apply_trust_window, ema_series
+from pipeline.ema200_scanner.indicators.confirm import reversal_candle_mask, weekly_above_mask
 from pipeline.ema200_scanner.indicators.ribbon import ribbon_dist_atr
 
 
@@ -41,6 +42,9 @@ def compute_features_frame(
     history_min_bars: int,
     slope_lookback: int,
     regime: str | None = None,
+    above60_min: float = 0.6,
+    confirm_touch_tolerance_atr: float = 0.25,
+    confirm_hammer_wick_body: float = 2.0,
 ) -> pd.DataFrame:
     """Build feature columns for one symbol. Uses only data through each bar close."""
     df = ohlcv.sort_index().copy()
@@ -62,6 +66,31 @@ def compute_features_frame(
     dist_atr = (close - ema) / atr.replace(0, np.nan)
     ribbon_dist = ribbon_dist_atr(close, ema, ema_high, atr)
     days_above = _days_above(close, ema)
+    above60 = (close > ema).astype(float).rolling(60, min_periods=60).mean()
+
+    open_ = df["open"].astype(float)
+    high = df["high"].astype(float)
+    low = df["low"].astype(float)
+
+    reversal = reversal_candle_mask(
+        open_,
+        high,
+        low,
+        close,
+        ema,
+        atr,
+        touch_tolerance_atr=confirm_touch_tolerance_atr,
+        hammer_wick_body=confirm_hammer_wick_body,
+    )
+    watch = (
+        (ribbon_dist.abs() <= 1.5)
+        & (close >= ema)
+        & (days_above >= 20)
+        & (slope > 0)
+        & (above60 >= above60_min)
+    )
+    confirm_reversal = watch & reversal
+    weekly_above = weekly_above_mask(close, ema_period, ema_fn=ema_series)
 
     out = pd.DataFrame(
         {
@@ -75,6 +104,9 @@ def compute_features_frame(
             "ribbon_dist_atr": ribbon_dist,
             "rvol": rvol,
             "days_above": days_above,
+            "above60": above60,
+            "confirm_reversal": confirm_reversal,
+            "weekly_above": weekly_above,
             "regime": regime,
         },
         index=df.index,

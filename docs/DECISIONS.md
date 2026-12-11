@@ -44,9 +44,11 @@ Manual TradingView spot-check on 15m/1m remains out of scope for this daily harn
 
 ## Discretionary watchlist UI
 
-- **`mode: watchlist_only`** — terminal shows retracements at `/ema200` and `GET /api/ema200`; no “take this trade” copy.
-- Default filter: within `shortlist_atr` of EMA200, prior uptrend (`days_above`, slope), **close ≥ EMA200** (held the level).
-- Optional `?near=1` relaxes trend/hold rules for broader “near EMA” browsing.
-- Populated by nightly `pipeline.ema200_scanner.jobs.nightly` → `ema200_features`.
+- **`mode: watchlist_only`** — single **200 EMA watchlist** at `/ema200` and `GET /api/ema200`; no separate “pullback” or “approaching” lanes.
+- **WATCH:** ribbon ≤ `shortlist_atr` (1.5), close ≥ EMA200, `days_above` + positive slope, **above60 ≥ 0.6** (close above EMA on ≥60% of last 60 sessions).
+- **CONFIRMED (experimental):** WATCH plus `confirm_reversal` (bullish engulfing or hammer at EMA; pipeline + live scan).
+- **`weeklyContext`:** `ABOVE` | `BELOW` vs weekly EMA200 on the last completed week — badge only, not a filter.
+- Optional `?near=1` relaxes trend/hold/above60 for desk browsing.
+- Populated by nightly `pipeline.ema200_scanner.jobs.nightly` → `ema200_features` (migration `038_ema200_watch_states.sql` for `above60`, `confirm_reversal`, `weekly_above`).
 - **Universe:** `universe.equities: sp500_ndx100` — merged S&P 500 + Nasdaq-100 (~600 names) via Wikipedia + Nasdaq API; crypto off by default.
-- **UI filter:** API returns only `RETRACE_HELD` (retrace + close ≥ EMA200 + rising trend), not every name near the line.
+- **Trend-band (`/trend-band`):** research-only pb_ema heuristic; not the unified watchlist.
