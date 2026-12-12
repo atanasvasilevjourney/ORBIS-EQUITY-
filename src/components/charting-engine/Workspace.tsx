@@ -151,7 +151,11 @@ export function Workspace<R extends EngineRow>({
                     levels={outdated ? [] : selected.levels} quoteRow={selected.quote}
                     rawDaily={id === "bias" || id === "analysis"}
                     referencePrice={id === "loop-orders" ? undefined : selected.referencePrice ?? selected.quote?.price}
-                    sessionDate={id === "orb" ? selected.sessionDate : undefined}
+                    sessionDate={
+                      id === "orb" || id === "bias" || id === "analysis"
+                        ? selected.sessionDate
+                        : undefined
+                    }
                   />
                 </div>
                 <Actions symbol={selected.symbol} key={selected.symbol} />

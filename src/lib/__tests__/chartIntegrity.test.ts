@@ -21,7 +21,8 @@ describe("chart integrity", () => {
 
   it("labels daily fallback and suppresses ORB levels outside their intraday session", () => {
     expect(chartWarning(daily, "5m", null, "2026-12-11")).toMatch(/daily/i);
-    expect(chartWarning(daily, "1d", null, "2026-12-11")).toMatch(/session/i);
+    expect(chartWarning(daily, "1d", null, "2026-12-11")).toBeNull();
+    expect(chartWarning(daily, "1d", null, "2026-12-10")).toMatch(/levels use 2026-12-10/);
     expect(chartWarning(intraday, "5m", null, "2026-12-10")).toMatch(/session/i);
     expect(chartWarning(intraday, "5m", null, "2026-12-11")).toBeNull();
   });

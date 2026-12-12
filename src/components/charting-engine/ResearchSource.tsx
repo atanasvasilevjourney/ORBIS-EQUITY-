@@ -262,7 +262,7 @@ function BiasSource() {
       error={error || malformed}
       retry={retry}
       listTitle="Daily bias snapshot"
-      asOf={desk?.summary?.asOfDate ?? null}
+      asOf={desk?.pricesAsOf ?? desk?.summary?.asOfDate ?? null}
       stale={desk ? desk.stale || desk.signalsSuppressed : true}
       filters={filters}
       empty={side === "LONG" ? "No long bias names in this snapshot." : "No daily bias snapshot available."}
@@ -328,7 +328,7 @@ function AnalysisSource() {
       error={error || malformed}
       retry={retry}
       listTitle="Stock analysis snapshot"
-      asOf={desk?.summary?.asOfDate ?? null}
+      asOf={desk?.pricesAsOf ?? desk?.summary?.asOfDate ?? null}
       stale={desk ? desk.stale || desk.signalsSuppressed : true}
       filters={filters}
       empty={<>

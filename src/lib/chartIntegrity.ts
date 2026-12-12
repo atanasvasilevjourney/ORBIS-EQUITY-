@@ -51,11 +51,19 @@ export function chartWarning(
 ) {
   if (requested === "5m" && series.interval === "1d") return "5m unavailable · showing daily candles";
   const last = series.candles[series.candles.length - 1];
-  if (sessionDate && (series.interval !== "5m" || barDate(last) !== sessionDate || barDate(series.candles[0]) !== sessionDate)) {
+  if (
+    requested === "5m" &&
+    sessionDate &&
+    (series.interval !== "5m" || barDate(last) !== sessionDate || barDate(series.candles[0]) !== sessionDate)
+  ) {
     return "Opening range requires the matching 5m session";
   }
   if (referencePrice != null && referencePrice > 0 && Math.abs(last.close - referencePrice) / referencePrice >= 0.08) {
     return "Chart and reference prices differ by 8% or more";
+  }
+  const tapeDate = barDate(last);
+  if (sessionDate && series.interval === "1d" && tapeDate > sessionDate) {
+    return `Chart through ${tapeDate} · levels use ${sessionDate}`;
   }
   return null;
 }

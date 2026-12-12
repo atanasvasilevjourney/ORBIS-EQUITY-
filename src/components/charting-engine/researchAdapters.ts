@@ -80,6 +80,8 @@ export type AnalysisName = {
 
 type Desk<T> = {
   summary: { asOfDate: string | null } | null;
+  /** Latest verified raw-close bar date across names (canonical price tape). */
+  pricesAsOf: string | null;
   names: T[];
   headline: string | null;
   stale: boolean;
@@ -255,15 +257,31 @@ function readAnalysisName(value: unknown): AnalysisName | null {
   };
 }
 
-function readDesk<T>(value: unknown, readName: (row: unknown) => T | null): Desk<T> | null {
+function latestVerifiedPriceDate(names: { priceAsOf: string | null }[]): string | null {
+  let latest: string | null = null;
+  for (const name of names) {
+    const date = name.priceAsOf;
+    if (!date || isSnapshotStale(date)) continue;
+    if (!latest || date > latest) latest = date;
+  }
+  return latest;
+}
+
+function readDesk<T extends { priceAsOf: string | null }>(
+  value: unknown,
+  readName: (row: unknown) => T | null,
+): Desk<T> | null {
   if (!isRecord(value) || !Array.isArray(value.names)) return null;
   const run = summary(value.summary);
+  const names = value.names.flatMap((row) => {
+    const parsed = readName(row);
+    return parsed ? [parsed] : [];
+  });
+  const pricesAsOf = latestVerifiedPriceDate(names);
   return {
     summary: run,
-    names: value.names.flatMap((row) => {
-      const parsed = readName(row);
-      return parsed ? [parsed] : [];
-    }),
+    pricesAsOf,
+    names,
     headline: text(value.headline),
     // Missing freshness metadata is treated as stale so overlays fail closed.
     stale: value.stale !== false || isSnapshotStale(run?.asOfDate),
