@@ -61,8 +61,8 @@ test("mobile list opens the selected chart and hands off to watchlist and Portfo
   await page.setViewportSize({ width: 390, height: 844 });
   await desks(page);
   await page.goto("/chart?module=bias");
-  await page.getByRole("button", { name: /Modules/ }).click();
-  await page.getByRole("dialog").getByText("Stock analysis").click();
+  await page.getByRole("navigation", { name: "Chart modules" }).getByRole("link", { name: "Analysis" }).click();
+  await expect(page).toHaveURL(/module=analysis/);
   await expect(page.getByRole("heading", { name: "Stock analysis", level: 1 })).toBeVisible();
   await page.getByRole("button", { name: /Select AAPL/ }).click();
   await expect(page.locator(".tv-lightweight-charts")).toBeVisible();
