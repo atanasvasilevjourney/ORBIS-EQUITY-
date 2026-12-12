@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { Fragment, useEffect, useRef } from "react";
 import { useSearchParams } from "next/navigation";
-import { getModule, modules, type ModuleId } from "@/components/charting-engine/modules";
+import { MobileModuleNav } from "@/components/charting-engine/MobileModuleNav";
+import { chartModuleHref, getModule, modules, type ModuleId } from "@/components/charting-engine/modules";
 import { ScreenerSource } from "@/components/charting-engine/ScreenerSource";
 import { ResearchSource } from "@/components/charting-engine/ResearchSource";
 import { OrbSource } from "@/components/charting-engine/OrbSource";
@@ -38,7 +39,7 @@ export default function ChartPage() {
         <h2 className="px-3 pb-1 pt-5 text-[10px] font-terminal uppercase tracking-[.15em] text-[var(--text-secondary)]">{group}</h2>
       )}
       <Link
-        href={`/chart?module=${id}${basket !== null ? `&symbols=${encodeURIComponent(basket)}` : ""}`}
+        href={chartModuleHref(id, basket)}
         aria-current={active.id === id ? "page" : undefined}
         onClick={() => { if (active.id === id) drawer.current?.close(); }}
         className={`flex items-center gap-3 rounded-lg px-3 py-3 text-sm transition-colors ${
@@ -64,10 +65,12 @@ export default function ChartPage() {
         <div className="flex items-center justify-between gap-2">
           <h1 className="font-display text-xl font-semibold tracking-tight sm:text-2xl">{active.label}</h1>
           <span className="hidden lg:inline text-xs text-[var(--text-secondary)]">Research &amp; paper trading only</span>
-          <button type="button" onClick={() => drawer.current?.showModal()} className="lg:hidden rounded-lg bg-[var(--badge-bg)] px-4 py-2.5 text-sm">
-            Modules ▾
-          </button>
         </div>
+        <MobileModuleNav
+          activeId={active.id}
+          symbols={basket}
+          onOpenMenu={() => drawer.current?.showModal()}
+        />
         <dialog ref={drawer} aria-label="Chart modules" className="m-0 h-dvh max-h-dvh w-72 overflow-y-auto bg-[var(--panel-bg)] p-4 text-[var(--text-primary)] backdrop:bg-black/60">
           <div className="flex justify-between items-center pl-3 font-display font-semibold">
             Charting Engine
