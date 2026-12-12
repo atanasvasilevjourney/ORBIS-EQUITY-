@@ -1,9 +1,4 @@
-export type ChartLevelModel = {
-  price: number;
-  title: string;
-  color: string;
-  dashed?: boolean;
-};
+import type { ChartLevel } from "@/components/chart/TradingChart";
 
 export type OrbRowModel = {
   id: string;
@@ -21,7 +16,7 @@ export type OrbRowModel = {
   takeProfit: number | null;
   shares: number | null;
   rMultiple: number | null;
-  levels: ChartLevelModel[];
+  levels: ChartLevel[];
 };
 
 export type OrbOrderModel = {
@@ -40,6 +35,8 @@ export type OrbDeskModel = {
   asOfDate: string | null;
   sessionDate: string | null;
   stale: boolean;
+  hasSummary: boolean;
+  malformed: boolean;
   headline: string | null;
   names: number | null;
   breakouts: number | null;
@@ -67,7 +64,7 @@ export type LoopPositionModel = {
   daysHeld: number | null;
   openedAt: string | null;
   priceAsOfDate: string | null;
-  levels: ChartLevelModel[];
+  levels: ChartLevel[];
 };
 
 export type LoopOrderModel = {
@@ -83,7 +80,7 @@ export type LoopOrderModel = {
   createdAt: string | null;
   referencePrice: number | null;
   sessionDate: string | null;
-  levels: ChartLevelModel[];
+  levels: ChartLevel[];
 };
 
 export type LoopSignalModel = {
@@ -97,6 +94,7 @@ export type LoopSignalModel = {
 };
 
 export type LoopSummaryModel = {
+  asOfDate: string | null;
   equity: number | null;
   deployedPct: number | null;
   openRiskPct: number | null;
@@ -106,9 +104,15 @@ export type LoopSummaryModel = {
 
 export type LoopDeskModel = {
   asOfDate: string | null;
+  signalsAsOfDate: string | null;
+  hasSignalSnapshot: boolean;
   stale: boolean;
+  malformed: boolean;
   headline: string | null;
-  summary: LoopSummaryModel;
+  summaries: {
+    donchian: LoopSummaryModel | null;
+    xs: LoopSummaryModel | null;
+  };
   positions: {
     donchian: LoopPositionModel[];
     xs: LoopPositionModel[];
@@ -132,17 +136,28 @@ const text = (value: unknown): string | null =>
 const number = (value: unknown): number | null =>
   typeof value === "number" && Number.isFinite(value) ? value : null;
 const symbol = (value: unknown): string | null => text(value)?.toUpperCase() ?? null;
+const invalidRows = (value: unknown, key: "ticker" | "symbol") =>
+  Array.isArray(value) &&
+  value.some((item) => !isRecord(item) || symbol(item[key]) === null);
+const invalidOptionalRecord = (value: unknown) =>
+  value !== undefined && value !== null && !isRecord(value);
+const maxDate = (values: Array<string | null>): string | null => {
+  const dates = values.filter((value): value is string => value !== null);
+  return dates.length ? dates.sort().at(-1) ?? null : null;
+};
 
 function level(
   price: number | null,
   title: string,
   color: string,
   dashed = false
-): ChartLevelModel[] {
-  return price == null ? [] : [{ price, title, color, ...(dashed ? { dashed: true } : {}) }];
+): ChartLevel[] {
+  return price == null || price <= 0
+    ? []
+    : [{ price, title, color, ...(dashed ? { dashed: true } : {}) }];
 }
 
-function orbLevels(row: UnknownRecord, visible: boolean): ChartLevelModel[] {
+function orbLevels(row: UnknownRecord, visible: boolean): ChartLevel[] {
   if (!visible) return [];
   return [
     ...level(number(row.orHigh), "OR high", "var(--accent-info)"),
@@ -154,12 +169,22 @@ function orbLevels(row: UnknownRecord, visible: boolean): ChartLevelModel[] {
 }
 
 export function parseOrbPayload(payload: unknown): OrbDeskModel {
+  const rootIsRecord = isRecord(payload);
   const root = record(payload);
+  const hasSummary = isRecord(root.summary);
   const summary = record(root.summary);
   const asOfDate = text(summary.asOfDate);
   const sessionDate = text(summary.sessionDate);
   const stale = root.stale !== false;
   const visibleLevels = !stale && sessionDate !== null;
+  const malformed =
+    !rootIsRecord ||
+    invalidOptionalRecord(root.summary) ||
+    !Array.isArray(root.watch) ||
+    !Array.isArray(root.orders) ||
+    invalidRows(root.watch, "ticker") ||
+    invalidRows(root.orders, "ticker") ||
+    (root.stale !== undefined && typeof root.stale !== "boolean");
   const rows = records(root.watch).flatMap((raw): OrbRowModel[] => {
     const ticker = symbol(raw.ticker);
     if (!ticker) return [];
@@ -182,31 +207,47 @@ export function parseOrbPayload(payload: unknown): OrbDeskModel {
       levels: orbLevels(raw, visibleLevels),
     }];
   });
-  const orders = records(root.orders).flatMap((raw, index): OrbOrderModel[] => {
-    const ticker = symbol(raw.ticker);
-    if (!ticker) return [];
-    return [{
-      id: text(raw.id) ?? `${ticker}-${index}`,
-      symbol: ticker,
-      action: text(raw.action)?.toUpperCase() ?? "—",
-      type: text(raw.type)?.toUpperCase() ?? "—",
-      shares: number(raw.shares),
-      limitPrice: number(raw.limitPrice),
-      stopPrice: number(raw.stopPrice),
-      takeProfit: number(raw.takeProfit),
-      reason: text(raw.reason),
-    }];
-  });
+  const orders = stale
+    ? []
+    : records(root.orders).flatMap((raw, index): OrbOrderModel[] => {
+        const ticker = symbol(raw.ticker);
+        if (!ticker) return [];
+        return [{
+          id: text(raw.id) ?? `${ticker}-${index}`,
+          symbol: ticker,
+          action: text(raw.action)?.toUpperCase() ?? "—",
+          type: text(raw.type)?.toUpperCase() ?? "—",
+          shares: number(raw.shares),
+          limitPrice: number(raw.limitPrice),
+          stopPrice: number(raw.stopPrice),
+          takeProfit: number(raw.takeProfit),
+          reason: text(raw.reason),
+        }];
+      });
 
   return {
     asOfDate,
     sessionDate,
     stale,
+    hasSummary,
+    malformed,
     headline: text(root.headline),
     names: number(summary.names),
     breakouts: number(summary.breakouts),
     rows,
     orders,
+  };
+}
+
+function loopSummary(value: unknown): LoopSummaryModel | null {
+  if (!isRecord(value)) return null;
+  return {
+    asOfDate: text(value.asOfDate),
+    equity: number(value.equity),
+    deployedPct: number(value.deployedPct),
+    openRiskPct: number(value.openRiskPct),
+    names: number(value.names),
+    status: text(value.status),
   };
 }
 
@@ -278,15 +319,26 @@ function loopOrder(
   };
 }
 
-export function parseLoopPayload(payload: unknown): LoopDeskModel {
+function isFutureKnownOn(knownOn: string | null, today: string) {
+  if (!knownOn) return false;
+  const date = knownOn.slice(0, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(date) && date > today;
+}
+
+export function parseLoopPayload(
+  payload: unknown,
+  today = new Date().toISOString().slice(0, 10)
+): LoopDeskModel {
+  const rootIsRecord = isRecord(payload);
   const root = record(payload);
   const summary = record(root.summary);
   const asOfDate = text(summary.asOfDate);
   const stale = root.stale !== false;
   const xs = record(root.xs);
   const xsSummary = record(xs.summary);
-  const xsAsOfDate = text(xsSummary.asOfDate) ?? asOfDate;
-  const strategy = record(record(root.strategy).donchianVwap);
+  const xsAsOfDate = text(xsSummary.asOfDate);
+  const strategyRoot = record(root.strategy);
+  const strategy = record(strategyRoot.donchianVwap);
   const strategyAsOf = text(strategy.asOf);
   const strategyKnownOn = text(strategy.knownOn);
   const entries = records(strategy.entryCandidates).flatMap((raw, index): LoopSignalModel[] => {
@@ -316,16 +368,45 @@ export function parseLoopPayload(payload: unknown): LoopDeskModel {
     }];
   });
 
+  const signalRows = [...entries, ...exits].filter(
+    (signal) => !isFutureKnownOn(signal.knownOn, today)
+  );
+  const signals =
+    stale || root.signalsSuppressed === true ? [] : signalRows;
+  const malformed =
+    !rootIsRecord ||
+    invalidOptionalRecord(root.summary) ||
+    !Array.isArray(root.book) ||
+    !Array.isArray(root.orders) ||
+    invalidRows(root.book, "ticker") ||
+    invalidRows(root.orders, "ticker") ||
+    invalidOptionalRecord(root.xs) ||
+    (isRecord(root.xs) &&
+      (invalidOptionalRecord(root.xs.summary) ||
+        !Array.isArray(root.xs.book) ||
+        invalidRows(root.xs.book, "ticker"))) ||
+    (root.strategy !== undefined &&
+      (!isRecord(root.strategy) ||
+        !isRecord(strategyRoot.donchianVwap) ||
+        !Array.isArray(strategy.entryCandidates) ||
+        !Array.isArray(strategy.exitHints) ||
+        invalidRows(strategy.entryCandidates, "symbol") ||
+        invalidRows(strategy.exitHints, "symbol"))) ||
+    (isRecord(root.summary) && root.strategy === undefined) ||
+    (root.stale !== undefined && typeof root.stale !== "boolean") ||
+    (root.signalsSuppressed !== undefined &&
+      typeof root.signalsSuppressed !== "boolean");
+
   return {
     asOfDate,
+    signalsAsOfDate: maxDate(signals.map((signal) => signal.asOf)) ?? strategyAsOf,
+    hasSignalSnapshot: isRecord(strategyRoot.donchianVwap),
     stale,
+    malformed,
     headline: text(root.headline),
-    summary: {
-      equity: number(summary.equity),
-      deployedPct: number(summary.deployedPct),
-      openRiskPct: number(summary.openRiskPct),
-      names: number(summary.names),
-      status: text(summary.status),
+    summaries: {
+      donchian: loopSummary(root.summary),
+      xs: loopSummary(xs.summary),
     },
     positions: {
       donchian: records(root.book).flatMap((raw) => {
@@ -337,11 +418,13 @@ export function parseLoopPayload(payload: unknown): LoopDeskModel {
         return row ? [row] : [];
       }),
     },
-    orders: records(root.orders).flatMap((raw, index) => {
-      const row = loopOrder(raw, index, asOfDate, !stale);
-      return row ? [row] : [];
-    }),
-    signals: [...entries, ...exits],
+    orders: stale
+      ? []
+      : records(root.orders).flatMap((raw, index) => {
+          const row = loopOrder(raw, index, asOfDate, true);
+          return row ? [row] : [];
+        }),
+    signals,
   };
 }
 

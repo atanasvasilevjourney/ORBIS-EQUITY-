@@ -209,7 +209,7 @@ export function OrbSource() {
     <Workspace
       rows={rows}
       loading={loading}
-      error={error}
+      error={error || (data !== null && desk.malformed)}
       retry={retry}
       listTitle="Opening range · 5m"
       asOf={desk.asOfDate ?? desk.sessionDate}
@@ -222,7 +222,11 @@ export function OrbSource() {
           headline={desk.headline}
         />
       }
-      empty="No ≥4% gappers this session."
+      empty={
+        desk.hasSummary
+          ? "No ≥4% gappers this session."
+          : "No ORB session is available."
+      }
       detail={(row) => <OrbDetail row={row} orders={desk.orders} />}
     />
   );

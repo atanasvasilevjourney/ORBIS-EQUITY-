@@ -73,7 +73,12 @@ describe("parseOrbPayload", () => {
       stale: true,
     };
 
-    expect(parseOrbPayload(payload).rows[0].levels).toEqual([]);
+    const stale = parseOrbPayload({
+      ...payload,
+      orders: [{ id: "stale-order", ticker: "AAPL" }],
+    });
+    expect(stale.rows[0].levels).toEqual([]);
+    expect(stale.orders).toEqual([]);
     expect(
       parseOrbPayload({
         ...payload,
@@ -98,9 +103,48 @@ describe("parseOrbPayload", () => {
       status: "WATCH",
       levels: [],
     });
-    expect(desk.orders).toHaveLength(1);
-    expect(desk.orders[0].shares).toBeNull();
+    expect(desk.orders).toEqual([]);
     expect(desk.stale).toBe(true);
+    expect(desk.malformed).toBe(true);
+  });
+
+  it("distinguishes a missing session from an empty session and malformed data", () => {
+    const missing = parseOrbPayload({
+      summary: null,
+      watch: [],
+      orders: [],
+      stale: true,
+    });
+    const empty = parseOrbPayload({
+      summary: { asOfDate: "2026-12-11", sessionDate: "2026-12-11" },
+      watch: [],
+      orders: [],
+      stale: false,
+    });
+
+    expect(missing).toMatchObject({ hasSummary: false, malformed: false });
+    expect(empty).toMatchObject({ hasSummary: true, malformed: false });
+    expect(parseOrbPayload("not an API object").malformed).toBe(true);
+  });
+
+  it("only emits levels for positive prices", () => {
+    const desk = parseOrbPayload({
+      summary: { asOfDate: "2026-12-11", sessionDate: "2026-12-11" },
+      watch: [
+        {
+          ticker: "AAPL",
+          orHigh: 0,
+          orLow: -1,
+          entry: 201,
+          stop: -2,
+          takeProfit: 205,
+        },
+      ],
+      orders: [],
+      stale: false,
+    });
+
+    expect(desk.rows[0].levels.map((item) => item.title)).toEqual(["Entry", "Target"]);
   });
 });
 
@@ -180,7 +224,7 @@ describe("parseLoopPayload", () => {
   };
 
   it("maps Donchian and XS positions with entry/stop overlays", () => {
-    const desk = parseLoopPayload(payload);
+    const desk = parseLoopPayload(payload, "2026-12-12");
 
     expect(desk.positions.donchian[0].levels.map((level) => level.title)).toEqual([
       "Entry",
@@ -193,10 +237,22 @@ describe("parseLoopPayload", () => {
       rsPct: 88,
     });
     expect(desk.positions.xs[0].levels.map((level) => level.title)).toEqual(["Entry"]);
+    expect(desk.summaries.donchian).toMatchObject({
+      asOfDate: "2026-12-11",
+      equity: 100_000,
+      openRiskPct: 0.018,
+    });
+    expect(desk.summaries.xs).toMatchObject({
+      asOfDate: "2026-12-11",
+      equity: 100_000,
+      deployedPct: 0.2,
+      names: 1,
+      openRiskPct: null,
+    });
   });
 
   it("maps order limit context and merges entry and exit signals", () => {
-    const desk = parseLoopPayload(payload);
+    const desk = parseLoopPayload(payload, "2026-12-12");
 
     expect(desk.orders[0]).toMatchObject({
       id: "order-1",
@@ -216,13 +272,65 @@ describe("parseLoopPayload", () => {
       "entry:AMD",
       "exit:AAPL",
     ]);
+    expect(desk.signalsAsOfDate).toBe("2026-12-11");
   });
 
-  it("suppresses every chart level when the Loop payload is stale", () => {
-    const desk = parseLoopPayload({ ...payload, stale: true });
+  it("suppresses stale orders, signals, and every chart level", () => {
+    const desk = parseLoopPayload({ ...payload, stale: true }, "2026-12-12");
 
     expect(desk.positions.donchian[0].levels).toEqual([]);
     expect(desk.positions.xs[0].levels).toEqual([]);
+    expect(desk.orders).toEqual([]);
+    expect(desk.signals).toEqual([]);
+  });
+
+  it("honors signalsSuppressed and excludes signals not yet known", () => {
+    expect(
+      parseLoopPayload({ ...payload, signalsSuppressed: true }, "2026-12-12").signals
+    ).toEqual([]);
+
+    const desk = parseLoopPayload(
+      {
+        ...payload,
+        strategy: {
+          donchianVwap: {
+            asOf: "2026-12-11",
+            entryCandidates: [
+              {
+                symbol: "FUTURE",
+                score: 2,
+                reason: "not yet available",
+                knownOn: "2026-12-13",
+              },
+              {
+                symbol: "KNOWN",
+                score: 1,
+                reason: "available",
+                knownOn: "2026-12-12",
+              },
+            ],
+            exitHints: [],
+          },
+        },
+      },
+      "2026-12-12"
+    );
+
+    expect(desk.signals.map((signal) => signal.symbol)).toEqual(["KNOWN"]);
+    expect(desk.signalsAsOfDate).toBe("2026-12-11");
+  });
+
+  it("only emits Loop levels for positive prices", () => {
+    const desk = parseLoopPayload(
+      {
+        ...payload,
+        book: [{ ticker: "IBM", entry: 0, stop: -1, last: 10 }],
+        orders: [{ ticker: "IBM", limitPrice: -5 }],
+      },
+      "2026-12-12"
+    );
+
+    expect(desk.positions.donchian[0].levels).toEqual([]);
     expect(desk.orders[0].levels).toEqual([]);
   });
 
@@ -242,21 +350,68 @@ describe("parseLoopPayload", () => {
     expect(desk.orders).toEqual([]);
     expect(desk.signals).toEqual([]);
     expect(desk.asOfDate).toBeNull();
+    expect(desk.malformed).toBe(true);
+  });
+
+  it("distinguishes missing snapshots from empty results", () => {
+    const missing = parseLoopPayload({
+      summary: null,
+      book: [],
+      orders: [],
+      stale: true,
+    });
+    const empty = parseLoopPayload({
+      summary: {
+        equity: 100_000,
+        deployedPct: 0,
+        openRiskPct: 0,
+        names: 0,
+        asOfDate: "2026-12-11",
+      },
+      book: [],
+      orders: [],
+      strategy: {
+        donchianVwap: {
+          asOf: "2026-12-11",
+          knownOn: "2026-12-12",
+          entryCandidates: [],
+          exitHints: [],
+        },
+      },
+      xs: null,
+      stale: false,
+    });
+
+    expect(missing.summaries).toEqual({ donchian: null, xs: null });
+    expect(missing.hasSignalSnapshot).toBe(false);
+    expect(missing.malformed).toBe(false);
+    expect(empty.summaries.donchian).not.toBeNull();
+    expect(empty.hasSignalSnapshot).toBe(true);
+    expect(empty.signals).toEqual([]);
+    expect(empty.malformed).toBe(false);
+    expect(parseLoopPayload([]).malformed).toBe(true);
   });
 });
 
 describe("sortLoopSignals", () => {
-  const signals = parseLoopPayload({
-    strategy: {
-      donchianVwap: {
-        entryCandidates: [
-          { symbol: "MSFT", score: 0.8, reason: "entry" },
-          { symbol: "AAPL", score: 1.2, reason: "entry" },
-        ],
-        exitHints: [{ symbol: "NVDA", reason: "exit" }],
+  const signals = parseLoopPayload(
+    {
+      summary: null,
+      book: [],
+      orders: [],
+      stale: false,
+      strategy: {
+        donchianVwap: {
+          entryCandidates: [
+            { symbol: "MSFT", score: 0.8, reason: "entry" },
+            { symbol: "AAPL", score: 1.2, reason: "entry" },
+          ],
+          exitHints: [{ symbol: "NVDA", reason: "exit" }],
+        },
       },
     },
-  }).signals;
+    "2026-12-12"
+  ).signals;
 
   it("sorts by descending score without mutating API order", () => {
     expect(sortLoopSignals(signals, "score").map((row) => row.symbol)).toEqual([

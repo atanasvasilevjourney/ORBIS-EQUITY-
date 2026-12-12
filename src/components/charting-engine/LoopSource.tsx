@@ -104,12 +104,6 @@ function PositionDetail({ row }: { row: LoopPositionModel }) {
           {row.priceAsOfDate ?? row.sessionDate ?? "—"}
         </p>
       </div>
-      <a
-        className="inline-flex text-[10px] text-[var(--accent-info)] hover:underline"
-        href={`/loop?symbol=${encodeURIComponent(row.symbol)}`}
-      >
-        Open {row.symbol} in Loop terminal →
-      </a>
     </div>
   );
 }
@@ -134,12 +128,6 @@ function OrderDetail({ row }: { row: LoopOrderModel }) {
           {row.createdAt ?? row.sessionDate ?? "—"}
         </span>
       </div>
-      <a
-        className="inline-flex text-[10px] text-[var(--accent-info)] hover:underline"
-        href={`/loop?symbol=${encodeURIComponent(row.symbol)}`}
-      >
-        Open {row.symbol} in Loop terminal →
-      </a>
     </div>
   );
 }
@@ -162,12 +150,6 @@ function SignalDetail({ row }: { row: LoopSignalModel }) {
         <span className="text-[10px] text-[var(--text-muted)]">SIGNAL REASON </span>
         {row.reason ?? "No published reason"}
       </div>
-      <a
-        className="inline-flex text-[10px] text-[var(--accent-info)] hover:underline"
-        href={`/loop?symbol=${encodeURIComponent(row.symbol)}`}
-      >
-        Open {row.symbol} in Loop terminal →
-      </a>
     </div>
   );
 }
@@ -230,22 +212,27 @@ function SignalSort({
 }
 
 function Summary({
+  asOfDate,
   equity,
   deployedPct,
   openRiskPct,
   names,
+  showRisk = true,
 }: {
+  asOfDate: string | null;
   equity: number | null;
   deployedPct: number | null;
   openRiskPct: number | null;
   names: number | null;
+  showRisk?: boolean;
 }) {
   return (
     <div className="flex flex-wrap gap-x-3 gap-y-1 font-terminal text-[10px] text-[var(--text-muted)]">
       <span>EQUITY {usd(equity)}</span>
       <span>DEPLOYED {pct(deployedPct)}</span>
-      <span>RISK {pct(openRiskPct)}</span>
+      {showRisk ? <span>RISK {pct(openRiskPct)}</span> : null}
       <span>NAMES {integer(names)}</span>
+      <span>AS OF {asOfDate ?? "—"}</span>
     </div>
   );
 }
@@ -255,6 +242,8 @@ export function LoopSource({ moduleId }: { moduleId: ModuleId }) {
   const [sleeve, setSleeve] = useState<Sleeve>("donchian");
   const [signalSort, setSignalSort] = useState<LoopSignalSort>("score");
   const desk = useMemo(() => parseLoopPayload(data), [data]);
+  const activePositionSummary = desk.summaries[sleeve];
+  const donchianSummary = desk.summaries.donchian;
 
   const rows = useMemo<LoopEngineRow[]>(() => {
     if (moduleId === "loop-positions") {
@@ -315,7 +304,7 @@ export function LoopSource({ moduleId }: { moduleId: ModuleId }) {
       id: signal.id,
       symbol: signal.symbol,
       referencePrice: null,
-      sessionDate: signal.asOf ?? desk.asOfDate,
+      sessionDate: signal.asOf,
       primary: (
         <ToneBadge tone={signal.kind === "entry" ? "bull" : "bear"}>
           {signal.kind === "entry"
@@ -343,33 +332,52 @@ export function LoopSource({ moduleId }: { moduleId: ModuleId }) {
         : "Loop · Signals";
   const empty =
     moduleId === "loop-positions"
-      ? `No open ${sleeve === "xs" ? "XS" : "Donchian"} positions.`
+      ? activePositionSummary
+        ? `No open ${sleeve === "xs" ? "XS" : "Donchian"} positions.`
+        : `No ${sleeve === "xs" ? "XS" : "Donchian"} snapshot is available.`
       : moduleId === "loop-orders"
-        ? "No orders in the latest Loop run."
-        : "No published Loop entry or exit signals.";
+        ? donchianSummary
+          ? "No orders in the latest Loop run."
+          : "No Loop run is available."
+        : desk.hasSignalSnapshot
+          ? "No published Loop entry or exit signals."
+          : "No Loop signal snapshot is available.";
   const filters =
     moduleId === "loop-positions" ? (
       <div className="flex flex-wrap items-center gap-3">
         <SleeveFilter sleeve={sleeve} onChange={setSleeve} />
-        <Summary {...desk.summary} />
+        {activePositionSummary ? (
+          <Summary
+            {...activePositionSummary}
+            showRisk={sleeve === "donchian"}
+          />
+        ) : null}
       </div>
     ) : moduleId === "loop-signals" ? (
       <div className="flex flex-wrap items-center gap-3">
         <SignalSort sort={signalSort} onChange={setSignalSort} />
-        <Summary {...desk.summary} />
+        <span className="font-terminal text-[10px] text-[var(--text-muted)]">
+          SIGNALS {rows.length} · AS OF {desk.signalsAsOfDate ?? "—"}
+        </span>
       </div>
     ) : (
-      <Summary {...desk.summary} />
+      donchianSummary ? <Summary {...donchianSummary} /> : null
     );
+  const asOf =
+    moduleId === "loop-positions"
+      ? activePositionSummary?.asOfDate ?? null
+      : moduleId === "loop-signals"
+        ? desk.signalsAsOfDate
+        : donchianSummary?.asOfDate ?? null;
 
   return (
     <Workspace
       rows={rows}
       loading={loading}
-      error={error}
+      error={error || (data !== null && desk.malformed)}
       retry={retry}
       listTitle={title}
-      asOf={desk.asOfDate}
+      asOf={asOf}
       stale={desk.stale}
       filters={filters}
       empty={empty}
