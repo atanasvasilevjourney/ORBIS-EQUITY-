@@ -1,0 +1,276 @@
+"use client";
+
+import { useMemo, useState, type ReactNode } from "react";
+import { Workspace } from "./Workspace";
+import type { EngineRow } from "./types";
+import { useDeskData } from "./useDeskData";
+import {
+  buildAnalysisRows,
+  buildBiasRows,
+  readAnalysisDesk,
+  readBiasDesk,
+  type AnalysisName,
+  type BiasName,
+} from "./researchAdapters";
+
+type ModuleId = "analysis" | "bias";
+type BiasWorkspaceRow = EngineRow & { research: BiasName };
+type AnalysisWorkspaceRow = EngineRow & { research: AnalysisName };
+
+const tone = (value: string) => {
+  if (value === "LONG" || value === "BUY") return "border-[var(--accent-bull)] text-[var(--accent-bull)]";
+  if (value === "SHORT" || value === "SELL") return "border-[var(--accent-bear)] text-[var(--accent-bear)]";
+  return "border-[var(--accent-warning)] text-[var(--accent-warning)]";
+};
+
+const metric = (value: number | null, digits = 2) => value == null ? "—" : value.toFixed(digits);
+
+function Badge({ children }: { children: string }) {
+  return (
+    <span className={`inline-flex rounded border px-1.5 py-0.5 text-[10px] font-bold tracking-wide ${tone(children)}`}>
+      {children}
+    </span>
+  );
+}
+
+function Panel({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="min-w-0 rounded border border-[var(--border)] bg-[var(--card-bg)] p-3">
+      <h3 className="mb-2 text-[10px] font-terminal tracking-widest text-[var(--text-muted)]">{title}</h3>
+      {children}
+    </section>
+  );
+}
+
+function BiasDetail({ name }: { name: BiasName }) {
+  return (
+    <div className="grid grid-cols-1 gap-3 xl:grid-cols-3">
+      <Panel title="TRADE IDEAS">
+        {name.ideas.length ? (
+          <ul className="space-y-2 text-xs font-terminal">
+            {name.ideas.map((idea) => (
+              <li key={idea.id}>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge>{idea.side}</Badge>
+                  <span className="font-bold text-[var(--text-primary)]">{idea.label}</span>
+                  <span className="text-[var(--text-muted)]">
+                    {idea.kind || "setup"}{idea.rr == null ? "" : ` · ${idea.rr.toFixed(1)}R`}
+                  </span>
+                </div>
+                <div className="mt-1 text-[var(--text-secondary)]">
+                  entry {metric(idea.entry)} · target {metric(idea.target)} · stop {metric(idea.stop)}
+                </div>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-xs font-terminal text-[var(--text-muted)]">No qualified ideas for this name.</p>
+        )}
+      </Panel>
+
+      <Panel title="SCENARIOS">
+        <div className="mb-2 text-xs font-terminal text-[var(--text-secondary)]">
+          Expected range {metric(name.rangeLo)}–{metric(name.rangeHi)}
+        </div>
+        {name.scenarios.length ? (
+          <ul className="space-y-1 text-xs font-terminal text-[var(--text-secondary)]">
+            {name.scenarios.map((scenario) => (
+              <li key={`${scenario.dir}-${scenario.text}`}>
+                <span className={scenario.dir === "up" ? "text-[var(--accent-bull)]" : "text-[var(--accent-bear)]"}>
+                  {scenario.dir === "up" ? "↑" : "↓"}
+                </span>{" "}
+                {scenario.text}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-xs font-terminal text-[var(--text-muted)]">No scenarios published.</p>
+        )}
+      </Panel>
+
+      <Panel title="BIAS CONTEXT">
+        <div className="grid grid-cols-2 gap-2 text-xs font-terminal">
+          {[
+            ["CONFIDENCE", name.confidence ?? "—"],
+            ["RSI", metric(name.rsi, 1)],
+            ["ATR", metric(name.atr)],
+            ["SMA 20 / 50", `${metric(name.sma20)} / ${metric(name.sma50)}`],
+          ].map(([label, value]) => (
+            <div key={label} className="rounded border border-[var(--border)] p-2">
+              <div className="text-[9px] text-[var(--text-muted)]">{label}</div>
+              <div className="mt-0.5 font-bold text-[var(--text-primary)]">{value}</div>
+            </div>
+          ))}
+        </div>
+        {name.rationale && (
+          <p className="mt-2 text-xs leading-relaxed text-[var(--text-secondary)]">{name.rationale}</p>
+        )}
+      </Panel>
+    </div>
+  );
+}
+
+function signalLabel(code: number | null) {
+  return code === 2 ? "BUY" : code === 1 ? "SELL" : "HOLD";
+}
+
+function AnalysisDetail({ name }: { name: AnalysisName }) {
+  const signals = [
+    ["REGRESSION", name.lrCode, name.lrDesc],
+    ["MA LONG", name.mavgLongCode, name.mavgLongDesc],
+    ["MA MID", name.mavgMidCode, name.mavgMidDesc],
+    ["P/V TREE", name.dtCode, name.dtDesc],
+    ["MACD", name.macdCode, name.macdDesc],
+    ["RSI", name.rsiCode, name.rsiDesc],
+  ] as const;
+
+  return (
+    <div className="grid grid-cols-1 gap-3 xl:grid-cols-3">
+      <Panel title="VOTE BREAKDOWN">
+        <div className="mb-3 flex items-center justify-between">
+          <span className="text-xs font-terminal text-[var(--text-secondary)]">Six-signal majority</span>
+          <Badge>{name.vote}</Badge>
+        </div>
+        <div className="grid grid-cols-3 gap-2 text-center font-terminal">
+          {[
+            ["BUY", name.buyCount, "text-[var(--accent-bull)]"],
+            ["SELL", name.sellCount, "text-[var(--accent-bear)]"],
+            ["HOLD", name.holdCount, "text-[var(--accent-warning)]"],
+          ].map(([label, value, color]) => (
+            <div key={label as string} className="rounded border border-[var(--border)] p-2">
+              <div className="text-[9px] text-[var(--text-muted)]">{label}</div>
+              <div className={`text-lg font-bold ${color}`}>{value ?? "—"}</div>
+            </div>
+          ))}
+        </div>
+      </Panel>
+
+      <Panel title="INDICATORS">
+        <div className="space-y-1 font-terminal text-xs">
+          {signals.map(([label, code, description]) => (
+            <div key={label} className="grid grid-cols-[5.5rem_3rem_1fr] items-center gap-2 border-b border-[var(--border)] py-1 last:border-0">
+              <span className="text-[10px] text-[var(--text-muted)]">{label}</span>
+              <span className={`font-bold ${tone(signalLabel(code)).split(" ")[1]}`}>{signalLabel(code)}</span>
+              <span className="truncate text-[var(--text-secondary)]" title={description ?? undefined}>
+                {description ?? "—"}
+              </span>
+            </div>
+          ))}
+        </div>
+      </Panel>
+
+      <Panel title="PRICE & VALUATION">
+        <div className="grid grid-cols-2 gap-2 text-xs font-terminal">
+          {[
+            ["LAST", metric(name.last)],
+            ["RSI / MACD", `${metric(name.rsi, 1)} / ${metric(name.macd, 3)}`],
+            ["SMA 50 / 200", `${metric(name.sma50)} / ${metric(name.sma200)}`],
+            ["EMA 20 / 50", `${metric(name.ema20)} / ${metric(name.ema50)}`],
+            ["COMPOSITE", metric(name.compositeScore, 0)],
+            ["F-SCORE / P-E", `${metric(name.fScore, 0)} / ${metric(name.pe, 1)}`],
+          ].map(([label, value]) => (
+            <div key={label} className="rounded border border-[var(--border)] p-2">
+              <div className="text-[9px] text-[var(--text-muted)]">{label}</div>
+              <div className="mt-0.5 font-bold text-[var(--text-primary)]">{value}</div>
+            </div>
+          ))}
+        </div>
+      </Panel>
+    </div>
+  );
+}
+
+function BiasSource() {
+  const { data, loading, error, retry } = useDeskData<unknown>("/api/bias");
+  const [side, setSide] = useState<"LONG" | "ALL">("LONG");
+  const desk = useMemo(() => readBiasDesk(data), [data]);
+  const rows = useMemo<BiasWorkspaceRow[]>(() => {
+    if (!desk) return [];
+    return buildBiasRows(desk, side).map((row) => ({
+      ...row,
+      primary: <Badge>{row.primary}</Badge>,
+    }));
+  }, [desk, side]);
+  const malformed = data !== null && desk === null;
+
+  const filters = (
+    <div className="flex gap-1" aria-label="Daily bias filter">
+      {(["LONG", "ALL"] as const).map((value) => (
+        <button
+          key={value}
+          type="button"
+          onClick={() => setSide(value)}
+          aria-pressed={side === value}
+          className={`rounded border px-2 py-1 text-[10px] font-terminal ${
+            side === value
+              ? "border-[var(--accent-info)] bg-[var(--badge-bg)] text-[var(--accent-info)]"
+              : "border-[var(--border)] text-[var(--text-muted)]"
+          }`}
+        >
+          {value === "LONG" ? "LONGS" : "ALL"}
+        </button>
+      ))}
+    </div>
+  );
+
+  return (
+    <Workspace<BiasWorkspaceRow>
+      rows={rows}
+      loading={loading}
+      error={error || malformed}
+      retry={retry}
+      listTitle="Daily bias"
+      asOf={desk?.summary?.asOfDate ?? null}
+      stale={desk?.stale ?? true}
+      filters={filters}
+      empty={side === "LONG" ? "No long bias names in this snapshot." : "No daily bias snapshot available."}
+      detail={(row: BiasWorkspaceRow) => <BiasDetail name={row.research} />}
+    />
+  );
+}
+
+function AnalysisSource() {
+  const { data, loading, error, retry } = useDeskData<unknown>("/api/analysis");
+  const [search, setSearch] = useState("");
+  const desk = useMemo(() => readAnalysisDesk(data), [data]);
+  const rows = useMemo<AnalysisWorkspaceRow[]>(() => {
+    if (!desk) return [];
+    return buildAnalysisRows(desk, search).map((row) => ({
+      ...row,
+      primary: <Badge>{row.primary}</Badge>,
+    }));
+  }, [desk, search]);
+  const malformed = data !== null && desk === null;
+
+  const filters = (
+    <label className="block">
+      <span className="sr-only">Search stock analysis</span>
+      <input
+        type="search"
+        value={search}
+        onChange={(event) => setSearch(event.target.value)}
+        placeholder="Search ticker or company"
+        className="w-full min-w-0 rounded border border-[var(--border)] bg-[var(--surface-alt)] px-2 py-1 text-xs font-terminal text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)] focus:border-[var(--accent-info)] sm:w-52"
+      />
+    </label>
+  );
+
+  return (
+    <Workspace<AnalysisWorkspaceRow>
+      rows={rows}
+      loading={loading}
+      error={error || malformed}
+      retry={retry}
+      listTitle="Stock analysis"
+      asOf={desk?.summary?.asOfDate ?? null}
+      stale={desk?.stale ?? true}
+      filters={filters}
+      empty={search ? "No analysis names match this search." : "No stock analysis snapshot available."}
+      detail={(row: AnalysisWorkspaceRow) => <AnalysisDetail name={row.research} />}
+    />
+  );
+}
+
+export function ResearchSource({ moduleId }: { moduleId: ModuleId }) {
+  return moduleId === "bias" ? <BiasSource /> : <AnalysisSource />;
+}
