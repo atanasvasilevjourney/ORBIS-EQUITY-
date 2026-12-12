@@ -1,0 +1,79 @@
+import { expect, test, type Page } from "@playwright/test";
+import { lastExpectedEodDate } from "../src/lib/freshness";
+
+const date = lastExpectedEodDate();
+const names = ["MSFT", "AAPL"].map((ticker) => ({
+  ticker, companyName: ticker === "MSFT" ? "Microsoft" : "Apple", last: 101, vote: "BUY",
+  bias: "LONG", confidence: "HIGH", levels: [{ price: 100, label: "Pivot", kind: "pivot" }],
+  scenarios: [], ideas: [], rsi: 58, compositeScore: 70,
+}));
+const summary = { asOfDate: date, sessionDate: date, names: 2 };
+
+async function desks(page: Page) {
+  for (const endpoint of ["bias", "analysis"]) {
+    await page.route(`**/api/${endpoint}`, route => route.fulfill({ json: { names, summary, stale: false } }));
+  }
+  await page.route("**/api/orb", route => route.fulfill({ json: {
+    summary, watch: [{ ...names[1], status: "BREAKOUT", orLow: 98, orHigh: 100, entry: 101, stop: 99, takeProfit: 103, gapPct: 5 }],
+    orders: [], stale: false,
+  } }));
+  await page.route("**/api/loop", route => route.fulfill({ json: {
+    summary, stale: false, book: [{ ...names[0], side: "LONG", shares: 5, entry: 99, stop: 95, unrealizedPnlUsd: 10 }],
+    orders: [{ id: "a", ticker: "MSFT", action: "BUY", type: "LIMIT", shares: 3, limitPrice: 97 }],
+    strategy: { donchianVwap: { asOf: date, knownOn: date, entryCandidates: [{ symbol: "AAPL", score: 85, reason: "Breakout" }], exitHints: [] } },
+  } }));
+  await page.route("**/api/chart/**", route => route.fulfill({ json: {
+    ticker: new URL(route.request().url()).pathname.split("/").pop(), interval: "1d", source: "prices_daily",
+    candles: ["2024-02-20", date].map(time => ({ time, open: 99, high: 102, low: 98, close: 101 })),
+  } }));
+}
+
+test("module switches preserve selection, request the correct timeframe and flag daily fallback", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", e => errors.push(e.message));
+  await desks(page);
+  await page.goto("/chart?module=analysis");
+  await page.getByRole("button", { name: /Select AAPL/ }).click();
+  await expect(page.getByText("selected AAPL", { exact: false })).toBeVisible();
+  const go = async (id: string) => {
+    await page.locator(`aside a[href="/chart?module=${id}"]`).click();
+    await expect(page).toHaveURL(`/chart?module=${id}`);
+    await expect(page.locator(".tv-lightweight-charts")).toBeVisible();
+  };
+  await go("bias");
+  const request = page.waitForRequest("**/api/chart/AAPL?interval=5m");
+  await go("orb");
+  await request;
+  await expect(page.getByText(/showing daily/i)).toBeVisible();
+  await go("loop-positions");
+  await go("loop-orders");
+  await go("loop-signals");
+  await go("analysis");
+  await expect(page.getByText(/selected AAPL/)).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test("mobile list opens the selected chart and hands off to watchlist and Portfolio Studio", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await desks(page);
+  await page.goto("/chart?module=bias");
+  await page.getByRole("button", { name: /Modules/ }).click();
+  await page.getByRole("dialog").getByText("Stock analysis").click();
+  await page.getByRole("button", { name: /Select AAPL/ }).click();
+  await expect(page.locator(".tv-lightweight-charts")).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await page.getByRole("button", { name: "Add to watchlist" }).click();
+  await expect(page.getByRole("button", { name: "On watchlist" })).toBeVisible();
+  await page.getByRole("link", { name: "Portfolio Studio" }).click();
+  await expect(page.locator("#pf-search")).toHaveValue("AAPL");
+});
+
+test("a bad response clears the chart and offers a retry", async ({ page }) => {
+  await desks(page);
+  await page.route("**/api/chart/AAPL*", route => route.fulfill({ json: { ticker: "MSFT", candles: [] } }));
+  await page.goto("/chart?module=analysis");
+  await expect(page.locator(".tv-lightweight-charts")).toBeVisible();
+  await page.getByRole("button", { name: /Select AAPL/ }).click();
+  await expect(page.getByRole("button", { name: "Retry chart" })).toBeVisible();
+  await expect(page.locator(".tv-lightweight-charts")).toHaveCount(0);
+});

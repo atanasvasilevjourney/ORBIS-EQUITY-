@@ -1,7 +1,5 @@
-"use client";
-
-import { WatchlistChartsWorkspace } from "@/components/desk/WatchlistChartsWorkspace";
+import { redirect } from "next/navigation";
 
 export default function ScreenerPage() {
-  return <WatchlistChartsWorkspace variant="tc2000" />;
+  redirect("/chart?module=screener-tc2000");
 }

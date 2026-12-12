@@ -11,6 +11,8 @@ type Props = {
   chartTitle?: string;
   list: React.ReactNode;
   chart: React.ReactNode;
+  compact?: boolean;
+  toolbarExtra?: React.ReactNode;
   /** Height of the split workspace (list + chart scroll inside). */
   workspaceMinHeight?: number;
   /** thinkorswim-style layout button labels */
@@ -31,9 +33,10 @@ function ModeButton({
   return (
     <button
       type="button"
+      aria-pressed={active}
       title={title}
       onClick={onClick}
-      className={`px-2 py-1 text-[10px] font-terminal rounded border transition-colors ${
+      className={`px-3 py-2 text-[11px] font-terminal rounded-md border transition-colors ${
         active
           ? "border-[var(--accent-info)] text-[var(--accent-info)] bg-[var(--badge-bg)]"
           : "border-[var(--border)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
@@ -51,13 +54,15 @@ export function DeskSplitLayout({
   chartTitle = "CHART",
   list,
   chart,
+  compact = false,
+  toolbarExtra,
   workspaceMinHeight = 560,
   variant = "default",
 }: Props) {
   const splitLabel = variant === "tos" ? "FLEX" : "SPLIT";
   const listLabel = variant === "tos" ? "LIST" : "LIST";
   const chartLabel = variant === "tos" ? "CHARTS" : "CHART";
-  const splitTitle = variant === "tos" ? "MarketWatch + Charts (thinkorswim flex)" : "Watchlist + chart (TC2000 style)";
+  const splitTitle = variant === "tos" ? "MarketWatch + Charts" : "List and chart";
   useEffect(() => {
     if (mode !== "chart") return;
     const onKey = (e: KeyboardEvent) => {
@@ -69,26 +74,27 @@ export function DeskSplitLayout({
 
   const toolbar = (
     <div className="flex flex-wrap items-center gap-2 px-3 py-2 border-b border-[var(--border)] bg-[var(--panel-header)]">
-      <span className="text-[10px] font-terminal text-[var(--text-muted)] tracking-widest mr-2">LAYOUT</span>
-      <ModeButton
+      <span className="hidden sm:block text-[10px] font-terminal text-[var(--text-secondary)] tracking-widest mr-2">LAYOUT</span>
+      {!compact && <ModeButton
         active={mode === "split"}
         label={splitLabel}
         title={splitTitle}
         onClick={() => onModeChange("split")}
-      />
+      />}
       <ModeButton
         active={mode === "list"}
         label={listLabel}
-        title="Full-width MarketWatch"
+        title="Show list"
         onClick={() => onModeChange("list")}
       />
       <ModeButton
         active={mode === "chart"}
         label={chartLabel}
-        title="Full-screen chart (Esc to exit)"
+        title={compact ? "Show chart" : "Full-screen chart (Esc to exit)"}
         onClick={() => onModeChange("chart")}
       />
-      {mode === "chart" && (
+      {toolbarExtra}
+      {mode === "chart" && !compact && (
         <span className="text-[10px] text-[var(--text-muted)] ml-auto">
           Esc · {variant === "tos" ? "FLEX" : "SPLIT"} to restore
         </span>
@@ -98,7 +104,8 @@ export function DeskSplitLayout({
 
   if (mode === "chart") {
     return (
-      <div className="fixed inset-0 z-[80] flex flex-col bg-[var(--surface)]">
+      <div className={compact ? "flex flex-col rounded-xl overflow-hidden border border-[var(--border)] bg-[var(--card-bg)]" : "fixed inset-0 z-[80] flex flex-col bg-[var(--surface)]"}
+        style={compact ? { height: "clamp(460px, 67dvh, 680px)" } : undefined}>
         {toolbar}
         <div className="flex-1 min-h-0 p-2 flex flex-col">{chart}</div>
       </div>
@@ -107,7 +114,7 @@ export function DeskSplitLayout({
 
   if (mode === "list") {
     return (
-      <div className="rounded border border-[var(--border)] bg-[var(--card-bg)] flex flex-col" style={{ minHeight: workspaceMinHeight }}>
+      <div className="rounded-xl overflow-hidden border border-[var(--border)] bg-[var(--card-bg)] flex flex-col" style={{ maxHeight: "75dvh" }}>
         {toolbar}
         <div className="px-3 py-1 text-[10px] font-terminal text-[var(--text-muted)] tracking-widest border-b border-[var(--border)]">
           {listTitle}
@@ -119,21 +126,20 @@ export function DeskSplitLayout({
 
   return (
     <div
-      className="rounded border border-[var(--border)] bg-[var(--card-bg)] flex flex-col min-h-0"
-      style={{ minHeight: workspaceMinHeight }}
+      className="rounded-xl overflow-hidden border border-[var(--border)] bg-[var(--card-bg)] flex flex-col min-h-0"
+      style={{ height: `clamp(${workspaceMinHeight}px, 65dvh, 850px)` }}
     >
       {toolbar}
       <div
-        className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-[minmax(280px,38%)_1fr]"
-        style={{ minHeight: workspaceMinHeight - 44 }}
+        className="flex-1 min-h-0 grid grid-cols-[minmax(286px,32%)_minmax(0,1fr)]"
       >
-        <div className="flex flex-col min-h-0 border-b lg:border-b-0 lg:border-r border-[var(--border)] max-h-[45vh] lg:max-h-none">
+        <div className="flex flex-col min-h-0 min-w-0 border-r border-[var(--border)]">
           <div className="px-3 py-1 text-[10px] font-terminal text-[var(--text-muted)] tracking-widest border-b border-[var(--border)] bg-[var(--surface-alt)] shrink-0">
             {listTitle}
           </div>
           <div className="flex-1 min-h-0 overflow-auto">{list}</div>
         </div>
-        <div className="flex flex-col min-h-0 min-h-[320px] lg:min-h-0">
+        <div className="flex flex-col min-h-0 min-w-0">
           <div className="px-3 py-1 text-[10px] font-terminal text-[var(--text-muted)] tracking-widest border-b border-[var(--border)] bg-[var(--surface-alt)] shrink-0 flex items-center justify-between gap-2">
             <span>{chartTitle}</span>
             <button

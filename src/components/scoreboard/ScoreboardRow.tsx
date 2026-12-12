@@ -25,6 +25,8 @@ export type ScreenerRow = {
   relVolume?: number | null;
   pctFromHigh?: number | null;
   price: number | null;
+  priceAsOf?: string | null;
+  quoteStale?: boolean;
   marketCap: number | null;
   peRatio: number | null;
   orbisScore?: number | null;
@@ -73,13 +75,11 @@ export function ScoreboardRow({
       } ${selected ? "bg-[rgba(56,189,248,0.08)] ring-1 ring-inset ring-[var(--accent-info)]/30" : ""}`}
     >
       <td className="px-3 py-2.5">
-        <Link
-          href={`/ticker/${row.symbol}`}
-          className="hover:text-[var(--accent-info)] transition-colors"
-          onClick={(e) => e.stopPropagation()}
-        >
-          <span className="font-semibold">{row.symbol}</span>
-        </Link>
+        {onSelect ? (
+          <button type="button" aria-label={`Select ${row.symbol}`} aria-pressed={selected} className="font-semibold">{row.symbol}</button>
+        ) : (
+          <Link href={`/ticker/${row.symbol}`} className="font-semibold hover:text-[var(--accent-info)]">{row.symbol}</Link>
+        )}
         <span className="text-[var(--text-muted)] ml-2 text-xs hidden lg:inline">{row.companyName}</span>
       </td>
       <td className="px-3 py-2.5">
@@ -103,10 +103,10 @@ export function ScoreboardRow({
         {formatSigned(dayPct, 1, "%")}
       </td>
       <td className="px-3 py-2.5 text-right font-terminal text-xs" style={{ color: relVol >= 5 ? "var(--accent-bull)" : relVol >= 2 ? "var(--accent-warning)" : "" }}>
-        {relVol != null ? `${relVol.toFixed(1)}×` : "—"}
+        {!noRadar && relVol != null ? `${relVol.toFixed(1)}×` : "—"}
       </td>
       <td className="px-3 py-2.5 text-right font-terminal text-xs" style={{ color: offHigh >= -1 ? "var(--accent-bull)" : "" }}>
-        {formatSigned(offHigh, 1, "%")}
+        {noRadar ? "—" : formatSigned(offHigh, 1, "%")}
       </td>
       <td className="px-3 py-2.5 text-[var(--text-secondary)] text-xs truncate max-w-[9rem]" title={row.sector}>{sectorLabel}</td>
       <td className="px-3 py-2.5 text-right font-terminal text-xs">{formatPrice(row.price)}</td>

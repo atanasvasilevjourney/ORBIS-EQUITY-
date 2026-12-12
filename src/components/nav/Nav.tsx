@@ -9,8 +9,7 @@ const NAV_PRIMARY = [
   { href: "/", label: "COCKPIT", title: "Market cockpit" },
   { href: "/diagnostics", label: "TREND", title: "Trend diagnostic on macro" },
   { href: "/portfolio", label: "PORTFOLIO", title: "Simple long-term book and Pro quant studio" },
-  { href: "/trade", label: "TRADE", title: "MarketWatch + Charts (thinkorswim-style)" },
-  { href: "/screener", label: "WATCHLIST", title: "Watchlist screener (TC2000 layout)" },
+  { href: "/chart", label: "CHART", title: "Charting Engine · scan, research and paper positions" },
   { href: "/loop", label: "LOOP", title: "Production paper book" },
   { href: "/rotate", label: "ROTATE", title: "Research sleeve" },
   { href: "/quantropy", label: "QUANT", title: "In-sample analytics" },
@@ -19,10 +18,7 @@ const NAV_PRIMARY = [
 
 const NAV_MORE = [
   { href: "/ema200", label: "EMA200", title: "Watchlist only" },
-  { href: "/orb", label: "ORB", title: "Research sleeve" },
   { href: "/skew", label: "SKEW", title: "Research sleeve" },
-  { href: "/analysis", label: "ANALYZE", title: "Research sleeve" },
-  { href: "/bias", label: "BIAS", title: "Research sleeve" },
   { href: "/triangle", label: "TRI", title: "Research sleeve" },
   { href: "/trend-band", label: "BAND", title: "Research — pb_ema band heuristic (not the 200 EMA watchlist)" },
   { href: "/cash", label: "CASH", title: "Research sleeve" },

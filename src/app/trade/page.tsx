@@ -1,7 +1,5 @@
-"use client";
-
-import { WatchlistChartsWorkspace } from "@/components/desk/WatchlistChartsWorkspace";
+import { redirect } from "next/navigation";
 
 export default function TradePage() {
-  return <WatchlistChartsWorkspace variant="tos" />;
+  redirect("/chart?module=screener-tos");
 }

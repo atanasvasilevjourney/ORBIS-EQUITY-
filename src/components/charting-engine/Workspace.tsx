@@ -1,0 +1,150 @@
+"use client";
+
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { ChartPane } from "@/components/desk/ChartPane";
+import { DeskSplitLayout, type DeskLayoutMode } from "@/components/desk/DeskSplitLayout";
+import { useFocusUniverse } from "@/hooks/useFocusUniverse";
+import { useWatchlistKeyboard } from "@/hooks/useWatchlistKeyboard";
+import { FOCUS_SYMBOL_LIMIT } from "@/lib/focusUniverse";
+import { isEodStale } from "@/lib/freshness";
+import { getModule } from "./modules";
+import type { EngineRow } from "./types";
+
+type Props<R extends EngineRow> = {
+  rows: R[];
+  loading: boolean;
+  error: boolean;
+  retry: () => void;
+  listTitle: string;
+  asOf?: string | null;
+  stale?: boolean;
+  filters?: ReactNode;
+  empty: ReactNode;
+  detail?: (row: R) => ReactNode;
+  table?: (id: string, select: (id: string) => void, full: boolean) => ReactNode;
+};
+
+function Actions({ symbol }: { symbol: string }) {
+  const { symbols, addSymbol } = useFocusUniverse();
+  const [failed, setFailed] = useState(false);
+  const saved = symbols.includes(symbol);
+  const full = symbols.length >= FOCUS_SYMBOL_LIMIT;
+  const canSave = /^[A-Z][A-Z0-9.-]{0,9}$/.test(symbol);
+  return (
+    <div className="flex items-center flex-wrap gap-x-4 gap-y-2 px-3 py-2 text-xs text-[var(--text-secondary)] border-t border-[var(--border)]">
+      <button type="button" disabled={saved || full || !canSave}
+        onClick={() => {
+          try { addSymbol(symbol); } catch { setFailed(true); }
+        }}
+        className="text-[var(--accent-info)] font-semibold py-1.5 hover:underline disabled:no-underline">
+        {saved ? "On watchlist" : full ? "Watchlist full" : !canSave ? "Unsupported symbol" : failed ? "Unable to save" : "Add to watchlist"}
+      </button>
+      <Link href={`/portfolio?symbol=${encodeURIComponent(symbol)}`} className="hover:underline py-1.5">Portfolio Studio</Link>
+      <Link href="/loop" className="hover:underline py-1.5">Loop terminal</Link>
+    </div>
+  );
+}
+
+function SymbolList({ rows, selected, select }: { rows: EngineRow[]; selected: string; select: (id: string) => void }) {
+  const active = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    active.current?.scrollIntoView({ block: "nearest" });
+  }, [selected]);
+  return rows.map(row => (
+    <button key={row.id} type="button" onClick={() => select(row.id)} aria-pressed={selected === row.id}
+      ref={selected === row.id ? active : undefined}
+      aria-label={`Select ${row.symbol} · ${row.id}`}
+      className="block w-full text-left px-3 py-2.5 border-b border-[var(--border)] hover:bg-[var(--badge-bg)] aria-pressed:bg-[color-mix(in_srgb,var(--accent-info)_10%,transparent)] aria-pressed:shadow-[inset_3px_0_var(--accent-info)]">
+      <span className="flex items-center justify-between gap-2 text-sm font-terminal">
+        <strong>{row.symbol}</strong>{row.primary}
+      </span>
+      <span className="block truncate mt-1 text-xs text-[var(--text-secondary)]">{row.secondary ?? row.companyName}</span>
+    </button>
+  ));
+}
+
+export function Workspace<R extends EngineRow>({
+  rows, loading, error, retry, listTitle, asOf, stale, filters, empty, detail, table,
+}: Props<R>) {
+  const { id } = getModule(useSearchParams().get("module"));
+  const tos = id === "screener-tos";
+  const key = `iskrel:chart:${id}`;
+  const [chosen, setChosen] = useState<string | null>(null);
+  const [interval, setInterval] = useState<"1d" | "5m">(id === "orb" ? "5m" : "1d");
+  const [mode, setMode] = useState<DeskLayoutMode>("split");
+  const [compact, setCompact] = useState(false);
+  useEffect(() => {
+    try { setChosen(sessionStorage.getItem(key)); } catch { /* storage is optional */ }
+    const mq = matchMedia("(max-width: 1023px)");
+    const sync = () => {
+      setCompact(mq.matches);
+      setMode(mq.matches ? "list" : "split");
+    };
+    sync();
+    mq.addEventListener("change", sync);
+    return () => mq.removeEventListener("change", sync);
+  }, [key]);
+
+  const selected = rows.find(row => row.id === chosen) ?? rows[0];
+  const select = (rowId: string) => {
+    setChosen(rowId);
+    try { sessionStorage.setItem(key, rowId); } catch { /* storage is optional */ }
+    if (compact) setMode("chart");
+  };
+  useWatchlistKeyboard({
+    symbols: rows.map(row => row.id), selected: selected?.id ?? null, onSelect: select,
+    onInterval: setInterval, enabled: !compact && !loading && !error,
+  });
+
+  const outdated = stale || isEodStale(asOf);
+  return (
+    <>
+      {filters}
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-terminal text-[11px] text-[var(--text-secondary)]">
+        {!loading && !error && <>
+          <span>{rows.length} results{selected && ` · selected ${selected.symbol}`}</span>
+          <span className={outdated ? "text-[var(--accent-warning)]" : ""}>
+            {asOf ? `${outdated ? "Stale · " : ""}Snapshot ${asOf}` : "Snapshot date unavailable"}
+            {outdated && !!selected?.levels?.length && " · levels hidden"}
+          </span>
+        </>}
+        {selected?.quote?.priceAsOf && <span>Quote {selected.quote.priceAsOf}</span>}
+        {selected?.quote?.quoteStale && <span className="text-[var(--accent-warning)]">Stale quote</span>}
+        {!loading && <button type="button" onClick={retry} className="ml-auto text-[var(--accent-info)] py-1">{error ? "Retry" : "Refresh"}</button>}
+      </div>
+      {loading || error || !selected ? (
+        <div role="status" className="glass-panel text-center text-sm text-[var(--text-secondary)] px-5 py-16">
+          {loading ? "Loading symbols…" : error ? "Unable to load this module. Retry to fetch the latest data." : empty}
+        </div>
+      ) : (
+        <>
+          <DeskSplitLayout
+            mode={mode} compact={compact} onModeChange={next => setMode(compact && next === "split" ? "list" : next)}
+            listTitle={listTitle} chartTitle={interval === "5m" ? "CHART · INTRADAY" : "CHART · EMA RIBBON"}
+            variant={tos ? "tos" : "default"} workspaceMinHeight={510}
+            toolbarExtra={compact && <span className="ml-auto text-xs text-[var(--text-secondary)]">{selected.symbol} · Paper only</span>}
+            list={table?.(selected.id, select, mode === "list" && !compact) ??
+              <SymbolList rows={rows} selected={selected.id} select={select} />}
+            chart={
+              <div className="flex flex-col h-full min-h-0">
+                <div className="flex-1 min-h-0">
+                  <ChartPane
+                    symbol={selected.symbol} companyName={selected.companyName} fill
+                    interval={interval} onIntervalChange={setInterval} showQuoteStrip={tos}
+                    levels={outdated ? [] : selected.levels} quoteRow={selected.quote}
+                    referencePrice={selected.referencePrice ?? selected.quote?.price}
+                    sessionDate={id === "orb" ? selected.sessionDate : undefined}
+                  />
+                </div>
+                <Actions symbol={selected.symbol} key={selected.symbol} />
+              </div>
+            }
+          />
+          {mode !== "list" && detail?.(selected)}
+        </>
+      )}
+    </>
+  );
+}

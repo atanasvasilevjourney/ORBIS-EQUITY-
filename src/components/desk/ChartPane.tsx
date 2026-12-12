@@ -139,6 +139,9 @@ export function ChartPane({
             {typeof last.time === "number" && ` ${new Date(last.time * 1000).toISOString().slice(11, 16)} UTC`}
           </span>
           {stale && <span className="text-[var(--accent-warning)]">Stale prices</span>}
+          {!warning && chart.interval === "1d" && referencePrice != null && last.close.toFixed(2) !== referencePrice.toFixed(2) && (
+            <span className="text-[var(--accent-warning)]">Snapshot {referencePrice.toFixed(2)} differs from chart close</span>
+          )}
           {warning && <span className="text-[var(--accent-warning)]">{warning}</span>}
           {(warning || stale) && levels.length > 0 && <span>Levels hidden</span>}
         </div>

@@ -1,6 +1,7 @@
 "use client";
 
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
+import { getModule } from "@/components/charting-engine/modules";
 import { FilterChip } from "@/components/ui/FilterChip";
 import { useFocusUniverse } from "@/hooks/useFocusUniverse";
 import { splitDeskChipPreview } from "@/lib/focusUniverse";
@@ -10,13 +11,17 @@ import { useDeskUniverseUi } from "@/components/universe/deskUniverseUiContext";
 
 export function DeskUniverseStrip() {
   const pathname = usePathname();
+  const chartScan = getModule(useSearchParams().get("module")).id.startsWith("screener-");
   const showIndexDesks =
-    pathname.startsWith("/ema200") || pathname.startsWith("/screener") || pathname.startsWith("/trade");
+    pathname.startsWith("/ema200") || pathname === "/chart";
   const { desk, symbols, setDesk, isWatchlist } = useFocusUniverse();
   const { openDrawer, showFirstAddNudge, acceptFirstAddNudge, dismissFirstAddNudgeUi } =
     useDeskUniverseUi();
   const accent = isWatchlist ? "var(--accent-desk)" : "var(--accent-info)";
   const { visible, hiddenCount } = splitDeskChipPreview(symbols);
+
+  // Research snapshots and paper books have their own universes.
+  if (pathname === "/chart" && !chartScan) return null;
 
   return (
     <div
