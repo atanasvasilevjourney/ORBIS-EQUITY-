@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createServerClient } from "@/lib/supabase/server";
 import { fetchAll } from "@/lib/supabase/paginate";
-import { evaluateFreshness } from "@/lib/freshness";
+import { capPlatformEodDate, evaluateFreshness } from "@/lib/freshness";
 import {
   computePostureLabel,
   computePostureScore,
@@ -49,7 +49,7 @@ export async function GET() {
       .order("date", { ascending: false })
       .limit(1)
       .maybeSingle();
-    const pricesAsOf = pxRow?.date?.slice?.(0, 10) ?? null;
+    const pricesAsOf = capPlatformEodDate(pxRow?.date?.slice?.(0, 10) ?? null);
     const activeSet = new Set(universe.map((u) => u.symbol));
     const radar = radarRaw.filter(
       (r) => activeSet.has(r.symbol) && !isTrendRadarRowStale(r.computed_at, pricesAsOf)

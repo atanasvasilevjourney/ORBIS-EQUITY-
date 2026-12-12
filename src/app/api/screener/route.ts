@@ -9,7 +9,7 @@ import { fetchLatestStrategySignals } from "@/lib/strategySignals";
 import { fetchSessionQuotes } from "@/lib/sessionQuotes";
 import { buildScreenerRow } from "@/lib/screenerEnrich";
 import { isResearchDeskEligible } from "@/lib/equityUniverseFilter";
-import { isEodStale } from "@/lib/freshness";
+import { isSnapshotStale } from "@/lib/freshness";
 
 export const revalidate = 900;
 
@@ -142,7 +142,7 @@ export async function GET(req: NextRequest) {
       : await fetchLatestStrategySignals(sb, "watchlist_momentum");
     let strategyBuySymbols: string[] = [];
     const strategyDirection = direction === "bull" || direction === "hot";
-    const strategyIsFresh = watchBatch.asOf != null && !isEodStale(watchBatch.asOf);
+    const strategyIsFresh = watchBatch.asOf != null && !isSnapshotStale(watchBatch.asOf);
     if (watchBatch.signals.length > 0 && !deskMode && strategyDirection && strategyIsFresh) {
       strategyBuySymbols = watchBatch.signals
         .filter((s) => {

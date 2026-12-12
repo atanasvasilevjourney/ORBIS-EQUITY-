@@ -1,6 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { NextRequest } from "next/server";
+import { lastExpectedEodDate } from "@/lib/freshness";
 import { createMockSupabase } from "./helpers/mockSupabase";
+
+const FRESH_STRATEGY_ASOF = lastExpectedEodDate(new Date("2026-12-12T15:00:00Z"));
 
 const mockCreateServerClient = vi.fn();
 const screenerMocks = vi.hoisted(() => ({
@@ -284,14 +287,14 @@ describe("GET /api/screener", () => {
 
   it("does not restrict direction=all to strategy BUY symbols", async () => {
     screenerMocks.strategyBatch = {
-      asOf: "2999-01-02",
-      knownOn: "2999-01-03",
+      asOf: FRESH_STRATEGY_ASOF,
+      knownOn: FRESH_STRATEGY_ASOF,
       signals: [
         {
           strategyId: "watchlist_momentum",
           symbol: "AAPL",
-          asOf: "2999-01-02",
-          knownOn: "2999-01-03",
+          asOf: FRESH_STRATEGY_ASOF,
+          knownOn: FRESH_STRATEGY_ASOF,
           side: "BUY",
           score: 90,
           stop: null,
@@ -364,13 +367,13 @@ describe("GET /api/screener", () => {
     screenerMocks.quotes.set("AAPL", 4.5);
     screenerMocks.quotes.set("MSFT", 3.9);
     screenerMocks.strategyBatch = {
-      asOf: "2999-01-02",
-      knownOn: "2999-01-03",
+      asOf: FRESH_STRATEGY_ASOF,
+      knownOn: FRESH_STRATEGY_ASOF,
       signals: ["AAPL", "MSFT"].map((symbol) => ({
         strategyId: "watchlist_momentum",
         symbol,
-        asOf: "2999-01-02",
-        knownOn: "2999-01-03",
+        asOf: FRESH_STRATEGY_ASOF,
+        knownOn: FRESH_STRATEGY_ASOF,
         side: "BUY" as const,
         score: 90,
         stop: null,

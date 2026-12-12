@@ -11,7 +11,7 @@ import {
 import { orbisScore } from "@/lib/orbisScore";
 import { fetchCockpitDeskSummaries, type CockpitDeskSummaries } from "@/lib/cockpitDeskSummaries";
 import { combineCapital, legsFromBooks } from "@/lib/capitalBook";
-import { evaluateFreshness, lastExpectedEodDate } from "@/lib/freshness";
+import { capPlatformEodDate, evaluateFreshness, lastExpectedEodDate } from "@/lib/freshness";
 import { fillMissingTape } from "@/lib/marketTapeFill";
 import { composeMarketBrief } from "@/lib/marketBrief";
 import { deskNewsFromRows, loadMarketHeadlines, newsSource, type BriefNewsItem } from "@/lib/briefNews";
@@ -294,8 +294,9 @@ export async function GET() {
       .order("date", { ascending: false })
       .limit(1)
       .maybeSingle();
-    const pricesAsOfEarly =
-      priceRowEarly.data?.date?.slice?.(0, 10) ?? (priceRowEarly.data?.date as string | null) ?? null;
+    const pricesAsOfEarly = capPlatformEodDate(
+      priceRowEarly.data?.date?.slice?.(0, 10) ?? (priceRowEarly.data?.date as string | null) ?? null,
+    );
     const activeSet = new Set(universe.map((u) => u.symbol));
     const radar = radarRaw.filter(
       (r) => activeSet.has(r.symbol) && !isTrendRadarRowStale(r.computed_at, pricesAsOfEarly)

@@ -36,6 +36,41 @@ describe("buildScreenerRow", () => {
       }
     );
 
+    const withZ = buildScreenerRow(
+      {
+        symbol: "MSFT",
+        state: 1,
+        quality_rank: 50,
+        z_mom: 2.5,
+        f_ewmac: 1.2,
+        z_52: 0.5,
+        breakout_active: false,
+        volume_confirmed: false,
+        kama_regime: null,
+        adx: null,
+        entry_timing: null,
+        convergence_count: null,
+        state_changed_at: null,
+      },
+      {
+        company_name: "Microsoft",
+        sector: "Technology",
+        country: "US",
+        exchange: "NASDAQ",
+        tier: "us_large",
+      },
+      undefined,
+      undefined,
+      {
+        orbisScore: 80,
+        signalSource: "trend_radar",
+        strategyAsOf: null,
+        hasTrendRadar: true,
+      }
+    );
+    expect(withZ.dayPct).toBeNull();
+    expect(withZ.zMom).toBe(2.5);
+
     expect(row).toMatchObject({
       hasTrendRadar: false,
       state: null,

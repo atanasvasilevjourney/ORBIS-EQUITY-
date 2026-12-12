@@ -212,7 +212,7 @@ export function OrbSource() {
       error={error || (data !== null && desk.malformed)}
       retry={retry}
       listTitle="Opening range · 5m"
-      asOf={desk.asOfDate ?? desk.sessionDate}
+      asOf={desk.sessionDate ?? desk.asOfDate}
       stale={desk.stale}
       filters={
         <OrbHeader

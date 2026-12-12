@@ -22,14 +22,14 @@ test("SKEW / ANALYZE / ORB stay up when APIs return 500 JSON", async ({ page }) 
   await expect(page.getByText("No skew snapshot")).toBeVisible();
   await expect(overlay).toHaveCount(0);
 
-  await page.goto("/analysis");
-  await expect(page.getByText("STOCK ANALYSIS")).toBeVisible();
-  await expect(page.getByText("No analysis snapshot")).toBeVisible();
+  await page.goto("/chart?module=analysis");
+  await expect(page.getByRole("heading", { name: "Stock analysis", level: 1 })).toBeVisible();
+  await expect(page.getByText("No stock analysis snapshot available.")).toBeVisible();
   await expect(overlay).toHaveCount(0);
 
-  await page.goto("/orb");
-  await expect(page.getByText("OPENING RANGE BREAKOUT")).toBeVisible();
-  await expect(page.getByText("No ≥4% gappers this session")).toBeVisible();
+  await page.goto("/chart?module=orb");
+  await expect(page.getByRole("heading", { name: "Opening range", level: 1 })).toBeVisible();
+  await expect(page.getByText("No ORB session is available.")).toBeVisible();
   await expect(overlay).toHaveCount(0);
 
   expect(crashes, crashes.join("\n")).toEqual([]);

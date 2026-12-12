@@ -110,7 +110,7 @@ export async function GET() {
       }))
       .sort((a, b) => Math.abs(b.gapPct ?? 0) - Math.abs(a.gapPct ?? 0));
 
-    const fresh = evaluateFreshness(latest.asof_date ?? latest.session_date);
+    const fresh = evaluateFreshness(latest.session_date ?? latest.asof_date);
     const suppress = fresh.signalsSuppressed;
     const gatedWatch = suppress
       ? names.map((n) => ({

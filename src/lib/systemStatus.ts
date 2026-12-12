@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { fetchAll } from "@/lib/supabase/paginate";
-import { evaluateFreshness, lastExpectedEodDate, nyCalendarDate } from "@/lib/freshness";
+import { capPlatformEodDate, evaluateFreshness, lastExpectedEodDate, nyCalendarDate } from "@/lib/freshness";
 import { isTrendRadarRowStale } from "@/lib/postureDesk";
 
 type PipelineRunRow = {
@@ -93,7 +93,9 @@ export async function buildSystemStatus(sb: SupabaseClient): Promise<SystemStatu
     })(),
   ]);
 
-  const pricesAsOf = priceRow.data?.date?.slice?.(0, 10) ?? (priceRow.data?.date as string | null) ?? null;
+  const pricesAsOf = capPlatformEodDate(
+    priceRow.data?.date?.slice?.(0, 10) ?? (priceRow.data?.date as string | null) ?? null,
+  );
   const dailyBriefAsOf = brief.data?.asof_date?.slice?.(0, 10) ?? null;
   const trendRadarAsOf =
     radarMeta.data?.computed_at?.slice?.(0, 10) ??
