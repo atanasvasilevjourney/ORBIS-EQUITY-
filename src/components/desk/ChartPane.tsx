@@ -14,7 +14,9 @@ import { TosQuoteStrip } from "@/components/desk/TosQuoteStrip";
 import type { ScreenerRow } from "@/components/scoreboard/ScoreboardRow";
 import { useDeskData } from "@/components/charting-engine/useDeskData";
 import { barDate, chartWarning, selectSession, validSeries } from "@/lib/chartIntegrity";
+import { VolatilityStudyChart } from "@/components/chart/VolatilityStudyChart";
 import { isEodStale, lastExpectedEodDate } from "@/lib/freshness";
+import type { VolatilityStudy } from "@/lib/chartVolatility";
 
 type ChartPayload = {
   basis?: "raw" | "adjusted";
@@ -24,6 +26,7 @@ type ChartPayload = {
   swing?: SwingEmaLines;
   vwapSession?: (number | null)[];
   vwapAnchored?: (number | null)[];
+  volatility?: VolatilityStudy | null;
   source?: string;
   interval?: string;
 };
@@ -45,6 +48,8 @@ type Props = {
   /** TOS-style quote + crosshair strip above the chart */
   quoteRow?: ScreenerRow | null;
   showQuoteStrip?: boolean;
+  /** Daily technical pane: ATR% with SMA and MACD (research modules). */
+  showVolatilityStudy?: boolean;
 };
 
 export function ChartPane({
@@ -62,6 +67,7 @@ export function ChartPane({
   toolbarExtra,
   quoteRow = null,
   showQuoteStrip = false,
+  showVolatilityStudy = false,
 }: Props) {
   const { data, loading, status, retry } = useDeskData<ChartPayload>(
     symbol ? `/api/chart/${encodeURIComponent(symbol)}?interval=${interval}${rawDaily ? "&basis=raw" : ""}` : null
@@ -92,7 +98,10 @@ export function ChartPane({
     setCrosshair(null);
   }, [symbol, interval]);
 
-  const chartHeight = fill ? fillHeight : (height ?? 480);
+  const volPanel =
+    showVolatilityStudy && chart?.interval === "1d" && chart.volatility && chart.candles.length >= 40;
+  const volReserve = volPanel ? 156 : 0;
+  const chartHeight = fill ? Math.max(120, fillHeight - volReserve) : (height ?? 480);
 
   if (!symbol) {
     return (
@@ -173,17 +182,22 @@ export function ChartPane({
             <button type="button" onClick={retry} className="chip-link">Retry chart</button>
           </div>
         ) : (
-          <TradingChart
-            candles={chart?.candles ?? []}
-            sma={chart?.interval === "1d" ? chart?.sma20 : undefined}
-            swing={chart?.interval === "1d" ? chart?.swing : undefined}
-            vwapSession={chart?.interval === "5m" ? chart?.vwapSession : undefined}
-            vwapAnchored={chart?.interval === "5m" ? chart?.vwapAnchored : undefined}
-            segments={segments}
-            levels={warning || stale ? [] : levels}
-            height={chartHeight}
-            onCrosshairBar={showQuoteStrip ? setCrosshair : undefined}
-          />
+          <>
+            <TradingChart
+              candles={chart?.candles ?? []}
+              sma={chart?.interval === "1d" ? chart?.sma20 : undefined}
+              swing={chart?.interval === "1d" ? chart?.swing : undefined}
+              vwapSession={chart?.interval === "5m" ? chart?.vwapSession : undefined}
+              vwapAnchored={chart?.interval === "5m" ? chart?.vwapAnchored : undefined}
+              segments={segments}
+              levels={warning || stale ? [] : levels}
+              height={chartHeight}
+              onCrosshairBar={showQuoteStrip ? setCrosshair : undefined}
+            />
+            {volPanel && chart.volatility && (
+              <VolatilityStudyChart candles={chart.candles} study={chart.volatility} />
+            )}
+          </>
         )}
       </div>
     </div>

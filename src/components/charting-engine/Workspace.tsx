@@ -137,7 +137,14 @@ export function Workspace<R extends EngineRow>({
           <div ref={layout} className="scroll-mt-16">
           <DeskSplitLayout
             mode={mode} compact={compact} onModeChange={next => setMode(compact && next === "split" ? "list" : next)}
-            listTitle={listTitle} chartTitle={interval === "5m" ? "CHART · INTRADAY" : "CHART · EMA RIBBON"}
+            listTitle={listTitle}
+            chartTitle={
+              interval === "5m"
+                ? "CHART · INTRADAY"
+                : id === "analysis" || id === "bias"
+                  ? "CHART · EMA + VOL"
+                  : "CHART · EMA RIBBON"
+            }
             variant={tos ? "tos" : "default"} workspaceMinHeight={510}
             toolbarExtra={compact && <span className="ml-auto text-xs text-[var(--text-secondary)]">{selected.symbol} · Paper only</span>}
             list={table?.(selected.id, select, mode === "list" && !compact) ??
@@ -156,6 +163,7 @@ export function Workspace<R extends EngineRow>({
                         ? selected.sessionDate
                         : undefined
                     }
+                    showVolatilityStudy={id === "analysis" || id === "bias"}
                   />
                 </div>
                 <Actions symbol={selected.symbol} key={selected.symbol} />

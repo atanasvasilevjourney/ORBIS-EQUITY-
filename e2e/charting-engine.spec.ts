@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { computeVolatilityStudy } from "../src/lib/chartVolatility";
 import { lastExpectedEodDate } from "../src/lib/freshness";
 
 const date = lastExpectedEodDate();
@@ -55,6 +56,35 @@ test("module switches preserve selection, request the correct timeframe and flag
   await go("analysis");
   await expect(page.getByText(/selected AAPL/)).toBeVisible();
   expect(errors).toEqual([]);
+});
+
+test("analysis chart shows ATR% volatility pane with SMA and MACD", async ({ page }) => {
+  const volCandles = Array.from({ length: 50 }, (_, i) => {
+    const d = new Date("2024-01-02T12:00:00Z");
+    d.setUTCDate(d.getUTCDate() + i);
+    const time = d.toISOString().slice(0, 10);
+    const close = 100 + i * 0.15;
+    return { time, open: close - 0.5, high: close + 1.2, low: close - 1.1, close };
+  });
+  const volatility = computeVolatilityStudy(volCandles)!;
+  await desks(page);
+  await page.route("**/api/chart/**", (route) =>
+    route.fulfill({
+      json: {
+        ticker: "MSFT",
+        interval: "1d",
+        source: "prices_daily",
+        basis: "raw",
+        candles: volCandles,
+        volatility,
+      },
+    })
+  );
+  await page.goto("/chart?module=analysis");
+  await expect(page.getByRole("heading", { name: "Stock analysis", level: 1 })).toBeVisible();
+  await expect(page.getByText(/selected MSFT/)).toBeVisible();
+  await expect(page.getByText("VOL · ATR% · SMA · MACD")).toBeVisible();
+  await expect(page.locator(".tv-lightweight-charts")).toHaveCount(2);
 });
 
 test("mobile list opens the selected chart and hands off to watchlist and Portfolio Studio", async ({ page }) => {
