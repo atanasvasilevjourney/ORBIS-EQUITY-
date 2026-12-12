@@ -13,7 +13,7 @@ export type BiasIdea = {
   label: string;
 };
 
-export type BiasScenario = { dir: string; text: string };
+export type BiasScenario = { dir: "up" | "down"; text: string };
 
 export type BiasName = {
   ticker: string;
@@ -61,7 +61,7 @@ export type AnalysisName = {
   macdDesc: string | null;
   rsiCode: number | null;
   rsiDesc: string | null;
-  vote: string;
+  vote: string | null;
   buyCount: number | null;
   sellCount: number | null;
   holdCount: number | null;
@@ -75,6 +75,7 @@ type Desk<T> = {
   names: T[];
   headline: string | null;
   stale: boolean;
+  signalsSuppressed: boolean;
 };
 
 export type BiasDesk = Desk<BiasName>;
@@ -104,6 +105,15 @@ function number(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
+function positiveNumber(value: unknown): number | null {
+  const parsed = number(value);
+  return parsed != null && parsed > 0 ? parsed : null;
+}
+
+function signalCode(value: unknown): number | null {
+  return value === 1 || value === 2 || value === 3 ? value : null;
+}
+
 function summary(value: unknown): { asOfDate: string | null } | null {
   if (!isRecord(value)) return null;
   return { asOfDate: text(value.asOfDate)?.slice(0, 10) ?? null };
@@ -114,7 +124,31 @@ function compact(value: string): string {
 }
 
 function price(value: number | null): string {
-  return value == null ? "—" : `$${value.toFixed(2)}`;
+  return value == null ? "—" : value.toFixed(2);
+}
+
+function readBiasIdea(value: unknown): BiasIdea | null {
+  if (!isRecord(value)) return null;
+  const id = positiveNumber(value.id);
+  const side = text(value.side)?.toUpperCase();
+  const entry = positiveNumber(value.entry);
+  const target = positiveNumber(value.target);
+  const stop = positiveNumber(value.stop);
+  if (id == null || (side !== "LONG" && side !== "SHORT") || entry == null || target == null || stop == null) {
+    return null;
+  }
+  const validGeometry = side === "LONG" ? stop < entry && entry < target : target < entry && entry < stop;
+  if (!validGeometry) return null;
+  return {
+    id,
+    side,
+    entry,
+    target,
+    stop,
+    rr: positiveNumber(value.rr),
+    kind: text(value.kind) ?? "",
+    label: text(value.label) ?? `${entry} → ${target}`,
+  };
 }
 
 function readBiasName(value: unknown): BiasName | null {
@@ -124,48 +158,35 @@ function readBiasName(value: unknown): BiasName | null {
 
   const ideas = Array.isArray(value.ideas)
     ? value.ideas.flatMap((idea): BiasIdea[] => {
-        if (!isRecord(idea)) return [];
-        const id = number(idea.id);
-        const entry = number(idea.entry);
-        const target = number(idea.target);
-        const stop = number(idea.stop);
-        if (id == null || entry == null || target == null || stop == null) return [];
-        return [{
-          id,
-          side: text(idea.side)?.toUpperCase() ?? "IDEA",
-          entry,
-          target,
-          stop,
-          rr: number(idea.rr),
-          kind: text(idea.kind) ?? "",
-          label: text(idea.label) ?? `${entry} → ${target}`,
-        }];
+        const parsed = readBiasIdea(idea);
+        return parsed ? [parsed] : [];
       })
     : [];
   const scenarios = Array.isArray(value.scenarios)
     ? value.scenarios.flatMap((scenario): BiasScenario[] => {
         if (!isRecord(scenario)) return [];
         const scenarioText = text(scenario.text);
-        if (!scenarioText) return [];
-        return [{ dir: text(scenario.dir) ?? "", text: scenarioText }];
+        const dir = text(scenario.dir)?.toLowerCase();
+        if (!scenarioText || (dir !== "up" && dir !== "down")) return [];
+        return [{ dir, text: scenarioText }];
       })
     : [];
 
   return {
     ticker,
     companyName: text(value.companyName) ?? "",
-    last: number(value.last),
+    last: positiveNumber(value.last),
     bias: text(value.bias)?.toUpperCase() ?? null,
     confidence: text(value.confidence)?.toUpperCase() ?? null,
-    vote: text(value.vote)?.toUpperCase() ?? null,
+    vote: vote(value.vote),
     buyCount: number(value.buyCount),
     sellCount: number(value.sellCount),
-    atr: number(value.atr),
+    atr: positiveNumber(value.atr),
     rsi: number(value.rsi),
-    sma20: number(value.sma20),
-    sma50: number(value.sma50),
-    rangeLo: number(value.rangeLo),
-    rangeHi: number(value.rangeHi),
+    sma20: positiveNumber(value.sma20),
+    sma50: positiveNumber(value.sma50),
+    rangeLo: positiveNumber(value.rangeLo),
+    rangeHi: positiveNumber(value.rangeHi),
     levels: Array.isArray(value.levels) ? value.levels : [],
     ideas,
     scenarios,
@@ -173,12 +194,10 @@ function readBiasName(value: unknown): BiasName | null {
   };
 }
 
-function vote(value: unknown): string {
+function vote(value: unknown): string | null {
   const label = text(value)?.toUpperCase();
   if (label === "BUY" || label === "SELL" || label === "HOLD") return label;
-  // The stale analysis API currently emits numeric `3`; it means signals are suppressed.
-  if (typeof value === "number") return "HOLD";
-  return "—";
+  return null;
 }
 
 function readAnalysisName(value: unknown): AnalysisName | null {
@@ -189,27 +208,27 @@ function readAnalysisName(value: unknown): AnalysisName | null {
   return {
     ticker,
     companyName: text(value.companyName) ?? "",
-    last: number(value.last),
-    sma50: number(value.sma50),
-    sma100: number(value.sma100),
-    sma200: number(value.sma200),
-    ema20: number(value.ema20),
-    ema50: number(value.ema50),
-    ema100: number(value.ema100),
+    last: positiveNumber(value.last),
+    sma50: positiveNumber(value.sma50),
+    sma100: positiveNumber(value.sma100),
+    sma200: positiveNumber(value.sma200),
+    ema20: positiveNumber(value.ema20),
+    ema50: positiveNumber(value.ema50),
+    ema100: positiveNumber(value.ema100),
     macd: number(value.macd),
     rsi: number(value.rsi),
     lrM: number(value.lrM),
-    lrCode: number(value.lrCode),
+    lrCode: signalCode(value.lrCode),
     lrDesc: text(value.lrDesc),
-    mavgLongCode: number(value.mavgLongCode),
+    mavgLongCode: signalCode(value.mavgLongCode),
     mavgLongDesc: text(value.mavgLongDesc),
-    mavgMidCode: number(value.mavgMidCode),
+    mavgMidCode: signalCode(value.mavgMidCode),
     mavgMidDesc: text(value.mavgMidDesc),
-    dtCode: number(value.dtCode),
+    dtCode: signalCode(value.dtCode),
     dtDesc: text(value.dtDesc),
-    macdCode: number(value.macdCode),
+    macdCode: signalCode(value.macdCode),
     macdDesc: text(value.macdDesc),
-    rsiCode: number(value.rsiCode),
+    rsiCode: signalCode(value.rsiCode),
     rsiDesc: text(value.rsiDesc),
     vote: vote(value.vote),
     buyCount: number(value.buyCount),
@@ -232,6 +251,7 @@ function readDesk<T>(value: unknown, readName: (row: unknown) => T | null): Desk
     headline: text(value.headline),
     // Missing freshness metadata is treated as stale so overlays fail closed.
     stale: value.stale !== false,
+    signalsSuppressed: value.signalsSuppressed === true,
   };
 }
 
@@ -251,7 +271,7 @@ export function ideaLevels(name: { levels?: unknown; ideas?: unknown } | null): 
 
   for (const value of levels) {
     if (!isRecord(value)) continue;
-    const levelPrice = number(value.price);
+    const levelPrice = positiveNumber(value.price);
     if (levelPrice == null) continue;
     const kind = text(value.kind) ?? "";
     output.push({
@@ -263,13 +283,9 @@ export function ideaLevels(name: { levels?: unknown; ideas?: unknown } | null): 
   }
 
   for (const value of ideas) {
-    if (!isRecord(value)) continue;
-    const id = number(value.id);
-    const side = text(value.side)?.toUpperCase();
-    const entry = number(value.entry);
-    const target = number(value.target);
-    const stop = number(value.stop);
-    if (id == null || !side || entry == null || target == null || stop == null) continue;
+    const idea = readBiasIdea(value);
+    if (!idea) continue;
+    const { id, side, entry, target, stop } = idea;
     output.push(
       { price: entry, title: `idea ${id} ${side} @ ${entry}`, color: "var(--accent-warning)" },
       {
@@ -289,36 +305,76 @@ export function ideaLevels(name: { levels?: unknown; ideas?: unknown } | null): 
 
 export function buildBiasRows(desk: BiasDesk, side: "LONG" | "ALL"): ResearchRow<BiasName>[] {
   const sessionDate = desk.summary?.asOfDate ?? null;
+  const suppressed = desk.stale || desk.signalsSuppressed;
   return desk.names
     .filter((name) => side === "ALL" || name.bias === "LONG")
-    .map((name) => ({
-      id: name.ticker,
-      symbol: name.ticker,
-      companyName: name.companyName || undefined,
-      levels: desk.stale ? [] : ideaLevels(name),
-      referencePrice: name.last,
-      sessionDate,
-      primary: name.bias ?? "—",
-      secondary: compact(
-        `${price(name.last)} · RSI ${name.rsi == null ? "—" : name.rsi.toFixed(1)} · ${name.ideas.length} idea${name.ideas.length === 1 ? "" : "s"}`,
-      ),
-      research: name,
-    }));
+    .map((name) => {
+      const research = suppressed
+        ? {
+            ...name,
+            bias: null,
+            confidence: null,
+            vote: null,
+            buyCount: null,
+            sellCount: null,
+            ideas: [],
+            scenarios: [],
+            rationale: null,
+          }
+        : name;
+      return {
+        id: name.ticker,
+        symbol: name.ticker,
+        companyName: name.companyName || undefined,
+        levels: suppressed ? [] : ideaLevels(name),
+        referencePrice: name.last,
+        sessionDate,
+        primary: suppressed ? "STALE" : name.bias ?? "—",
+        secondary: compact(
+          `${price(name.last)} · RSI ${name.rsi == null ? "—" : name.rsi.toFixed(1)} · ${research.ideas.length} idea${research.ideas.length === 1 ? "" : "s"}`,
+        ),
+        research,
+      };
+    });
 }
 
 export function buildAnalysisRows(desk: AnalysisDesk, search: string): ResearchRow<AnalysisName>[] {
   const query = search.trim().toUpperCase();
   const sessionDate = desk.summary?.asOfDate ?? null;
+  const suppressed = desk.stale || desk.signalsSuppressed;
   return desk.names
     .filter((name) => !query || name.ticker.includes(query) || name.companyName.toUpperCase().includes(query))
-    .map((name) => ({
-      id: name.ticker,
-      symbol: name.ticker,
-      companyName: name.companyName || undefined,
-      referencePrice: name.last,
-      sessionDate,
-      primary: name.vote,
-      secondary: compact(`${price(name.last)} · RSI ${name.rsi == null ? "—" : name.rsi.toFixed(1)}`),
-      research: name,
-    }));
+    .map((name) => {
+      const research = suppressed
+        ? {
+            ...name,
+            vote: null,
+            buyCount: null,
+            sellCount: null,
+            holdCount: null,
+            lrCode: null,
+            lrDesc: null,
+            mavgLongCode: null,
+            mavgLongDesc: null,
+            mavgMidCode: null,
+            mavgMidDesc: null,
+            dtCode: null,
+            dtDesc: null,
+            macdCode: null,
+            macdDesc: null,
+            rsiCode: null,
+            rsiDesc: null,
+          }
+        : name;
+      return {
+        id: name.ticker,
+        symbol: name.ticker,
+        companyName: name.companyName || undefined,
+        referencePrice: name.last,
+        sessionDate,
+        primary: suppressed ? "STALE" : name.vote ?? "—",
+        secondary: compact(`${price(name.last)} · RSI ${name.rsi == null ? "—" : name.rsi.toFixed(1)}`),
+        research,
+      };
+    });
 }

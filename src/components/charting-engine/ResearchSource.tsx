@@ -111,7 +111,14 @@ function BiasDetail({ name }: { name: BiasName }) {
 }
 
 function signalLabel(code: number | null) {
-  return code === 2 ? "BUY" : code === 1 ? "SELL" : "HOLD";
+  return code === 2 ? "BUY" : code === 1 ? "SELL" : code === 3 ? "HOLD" : null;
+}
+
+function SignalValue({ code }: { code: number | null }) {
+  const label = signalLabel(code);
+  return label
+    ? <span className={`font-bold ${tone(label).split(" ")[1]}`}>{label}</span>
+    : <span className="text-[var(--text-muted)]">—</span>;
 }
 
 function AnalysisDetail({ name }: { name: AnalysisName }) {
@@ -129,7 +136,7 @@ function AnalysisDetail({ name }: { name: AnalysisName }) {
       <Panel title="VOTE BREAKDOWN">
         <div className="mb-3 flex items-center justify-between">
           <span className="text-xs font-terminal text-[var(--text-secondary)]">Six-signal majority</span>
-          <Badge>{name.vote}</Badge>
+          {name.vote ? <Badge>{name.vote}</Badge> : <span className="text-[var(--text-muted)]">—</span>}
         </div>
         <div className="grid grid-cols-3 gap-2 text-center font-terminal">
           {[
@@ -150,7 +157,7 @@ function AnalysisDetail({ name }: { name: AnalysisName }) {
           {signals.map(([label, code, description]) => (
             <div key={label} className="grid grid-cols-[5.5rem_3rem_1fr] items-center gap-2 border-b border-[var(--border)] py-1 last:border-0">
               <span className="text-[10px] text-[var(--text-muted)]">{label}</span>
-              <span className={`font-bold ${tone(signalLabel(code)).split(" ")[1]}`}>{signalLabel(code)}</span>
+              <SignalValue code={code} />
               <span className="truncate text-[var(--text-secondary)]" title={description ?? undefined}>
                 {description ?? "—"}
               </span>
@@ -201,7 +208,7 @@ function BiasSource() {
           type="button"
           onClick={() => setSide(value)}
           aria-pressed={side === value}
-          className={`rounded border px-2 py-1 text-[10px] font-terminal ${
+          className={`min-h-11 rounded border px-3 py-1 text-xs font-terminal sm:min-h-0 sm:px-2 sm:text-[10px] ${
             side === value
               ? "border-[var(--accent-info)] bg-[var(--badge-bg)] text-[var(--accent-info)]"
               : "border-[var(--border)] text-[var(--text-muted)]"
@@ -221,7 +228,7 @@ function BiasSource() {
       retry={retry}
       listTitle="Daily bias"
       asOf={desk?.summary?.asOfDate ?? null}
-      stale={desk?.stale ?? true}
+      stale={desk ? desk.stale || desk.signalsSuppressed : true}
       filters={filters}
       empty={side === "LONG" ? "No long bias names in this snapshot." : "No daily bias snapshot available."}
       detail={(row: BiasWorkspaceRow) => <BiasDetail name={row.research} />}
@@ -250,7 +257,7 @@ function AnalysisSource() {
         value={search}
         onChange={(event) => setSearch(event.target.value)}
         placeholder="Search ticker or company"
-        className="w-full min-w-0 rounded border border-[var(--border)] bg-[var(--surface-alt)] px-2 py-1 text-xs font-terminal text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)] focus:border-[var(--accent-info)] sm:w-52"
+        className="min-h-11 w-full min-w-0 rounded border border-[var(--border)] bg-[var(--surface-alt)] px-3 py-2 text-base font-terminal text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)] focus:border-[var(--accent-info)] sm:min-h-0 sm:w-52 sm:px-2 sm:py-1 sm:text-xs"
       />
     </label>
   );
@@ -263,7 +270,7 @@ function AnalysisSource() {
       retry={retry}
       listTitle="Stock analysis"
       asOf={desk?.summary?.asOfDate ?? null}
-      stale={desk?.stale ?? true}
+      stale={desk ? desk.stale || desk.signalsSuppressed : true}
       filters={filters}
       empty={search ? "No analysis names match this search." : "No stock analysis snapshot available."}
       detail={(row: AnalysisWorkspaceRow) => <AnalysisDetail name={row.research} />}

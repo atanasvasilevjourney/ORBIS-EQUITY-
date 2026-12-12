@@ -5,9 +5,9 @@ import Link from "next/link";
 import {
   TradingChart,
   type Candle,
-  type ChartLevel,
   type SwingEmaLines,
 } from "@/components/chart/TradingChart";
+import { ideaLevels } from "@/components/charting-engine/researchAdapters";
 
 type Idea = { id: number; side: string; entry: number; target: number; stop: number; rr: number; kind: string; label: string };
 type Level = { price: number; label: string; kind: string };
@@ -37,6 +37,8 @@ type Data = {
   summary: { names: number | null; longs: number | null; shorts: number | null; asOfDate: string | null } | null;
   names: Name[];
   headline: string | null;
+  stale?: boolean;
+  signalsSuppressed?: boolean;
 };
 
 const fmt = (v: number | null | undefined, d = 2) => (v == null ? "—" : v.toFixed(d));
@@ -45,25 +47,6 @@ function biasColor(b: string | null) {
   if (b === "LONG") return "var(--accent-bull)";
   if (b === "SHORT") return "var(--accent-bear)";
   return "var(--text-muted)";
-}
-
-function ideaLevels(n: Name | null): ChartLevel[] {
-  if (!n) return [];
-  const out: ChartLevel[] = [];
-  for (const lv of n.levels) {
-    const dashed = lv.kind === "ma" || lv.kind === "pivot";
-    const color = lv.kind === "or" ? "var(--accent-info)" : "var(--text-muted)";
-    out.push({ price: lv.price, title: lv.label, color, dashed });
-  }
-  for (const idea of n.ideas) {
-    const entryC = "var(--accent-warning)";
-    const tgt = idea.side === "LONG" ? "var(--accent-bull)" : "var(--accent-bear)";
-    const stp = idea.side === "LONG" ? "var(--accent-bear)" : "var(--accent-bull)";
-    out.push({ price: idea.entry, title: `idea ${idea.id} ${idea.side} @ ${idea.entry}`, color: entryC });
-    out.push({ price: idea.target, title: `idea ${idea.id} target ${idea.target}`, color: tgt });
-    out.push({ price: idea.stop, title: `idea ${idea.id} stop ${idea.stop}`, color: stp });
-  }
-  return out;
 }
 
 function eodOverlayOk(chart: { interval?: string; candles?: Candle[] } | null, last: number | null) {
@@ -138,7 +121,11 @@ export default function BiasPage() {
   }, [name?.ticker, interval]);
 
   const overlayOk = eodOverlayOk(chart, name?.last ?? null);
-  const levels = useMemo(() => (overlayOk ? ideaLevels(name) : []), [name, overlayOk]);
+  const signalsSuppressed = d?.stale === true || d?.signalsSuppressed === true;
+  const levels = useMemo(
+    () => (overlayOk && !signalsSuppressed ? ideaLevels(name) : []),
+    [name, overlayOk, signalsSuppressed],
+  );
   const s = d?.summary;
 
   return (

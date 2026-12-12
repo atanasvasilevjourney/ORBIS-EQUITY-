@@ -10,6 +10,7 @@ import {
 const biasPayload = {
   summary: { asOfDate: "2026-12-11" },
   stale: false,
+  signalsSuppressed: false,
   names: [
     {
       ticker: "AAPL",
@@ -76,6 +77,9 @@ describe("research bias adapter", () => {
 
     expect(rows[0].levels).toEqual([]);
     expect(rows[0].referencePrice).toBe(185.25);
+    expect(rows[0].primary).toBe("STALE");
+    expect(rows[0].research.ideas).toEqual([]);
+    expect(rows[0].research.bias).toBeNull();
     expect(rows).toHaveLength(2);
   });
 
@@ -112,12 +116,46 @@ describe("research bias adapter", () => {
     expect(desk).not.toBeNull();
     expect(buildBiasRows(desk!, "ALL")).toEqual([]);
   });
+
+  it("rejects nonpositive prices, invalid idea geometry, and unknown scenario directions", () => {
+    const desk = readBiasDesk({
+      summary: { asOfDate: "2026-12-11" },
+      stale: false,
+      signalsSuppressed: false,
+      names: [{
+        ...biasPayload.names[0],
+        last: 0,
+        vote: "MAYBE",
+        levels: [
+          { price: 0, label: "Zero", kind: "pivot" },
+          { price: 182, label: "Valid", kind: "pivot" },
+        ],
+        ideas: [
+          { ...biasPayload.names[0].ideas[0], stop: 190 },
+          { ...biasPayload.names[0].ideas[0], id: 2, side: "SHORT", entry: 184, target: 192, stop: 179 },
+          { ...biasPayload.names[0].ideas[0], id: 3, entry: -1 },
+        ],
+        scenarios: [
+          { dir: "sideways", text: "Not emitted by Python" },
+          { dir: "down", text: "Break support" },
+        ],
+      }],
+    });
+    const rows = buildBiasRows(desk!, "ALL");
+
+    expect(rows[0].referencePrice).toBeNull();
+    expect(rows[0].levels?.map((level) => level.title)).toEqual(["Valid"]);
+    expect(rows[0].research.ideas).toEqual([]);
+    expect(rows[0].research.scenarios).toEqual([{ dir: "down", text: "Break support" }]);
+    expect(rows[0].research.vote).toBeNull();
+  });
 });
 
 describe("research analysis adapter", () => {
   const analysisPayload = {
     summary: { asOfDate: "2026-12-11" },
     stale: false,
+    signalsSuppressed: false,
     names: [
       {
         ticker: "MSFT",
@@ -170,15 +208,67 @@ describe("research analysis adapter", () => {
       sessionDate: "2026-12-11",
     });
     expect(rows[0].secondary).toContain("RSI 58.2");
+    expect(rows[0].secondary).not.toContain("$");
     expect(rows[0].secondary.length).toBeLessThanOrEqual(28);
   });
 
-  it("normalizes the API's suppressed numeric vote to HOLD", () => {
+  it("does not invent HOLD for an invalid vote or a missing signal code", () => {
     const desk = readAnalysisDesk(analysisPayload);
     const rows = buildAnalysisRows(desk!, "NVDA");
 
-    expect(rows[0].primary).toBe("HOLD");
+    expect(rows[0].primary).toBe("—");
+    expect(rows[0].research.vote).toBeNull();
+    expect(rows[0].research.lrCode).toBeNull();
     expect(rows[0].referencePrice).toBeNull();
+  });
+
+  it("preserves Python code 3 as HOLD but rejects unknown signal codes", () => {
+    const desk = readAnalysisDesk({
+      ...analysisPayload,
+      names: [{
+        ...analysisPayload.names[0],
+        lrCode: 3,
+        mavgLongCode: 0,
+      }],
+    });
+
+    expect(desk?.names[0].lrCode).toBe(3);
+    expect(desk?.names[0].mavgLongCode).toBeNull();
+  });
+
+  it("suppresses actionable votes and recommendations when signals are gated", () => {
+    const desk = readAnalysisDesk({
+      ...analysisPayload,
+      signalsSuppressed: true,
+    });
+    const rows = buildAnalysisRows(desk!, "");
+
+    expect(rows[0].primary).toBe("STALE");
+    expect(rows[0].research).toMatchObject({
+      vote: null,
+      buyCount: null,
+      sellCount: null,
+      holdCount: null,
+      lrCode: null,
+      lrDesc: null,
+      mavgLongCode: null,
+      mavgLongDesc: null,
+      macdCode: null,
+      macdDesc: null,
+      rsiCode: null,
+      rsiDesc: null,
+    });
+  });
+
+  it("rejects a nonpositive reference price", () => {
+    const desk = readAnalysisDesk({
+      ...analysisPayload,
+      names: [{ ...analysisPayload.names[0], last: -4 }],
+    });
+    const rows = buildAnalysisRows(desk!, "");
+
+    expect(rows[0].referencePrice).toBeNull();
+    expect(rows[0].secondary).not.toContain("$");
   });
 
   it("returns no rows for malformed payloads instead of throwing", () => {
