@@ -94,15 +94,6 @@ function drawableLevels(levels: ChartLevel[]) {
   });
 }
 
-function lastFinite(values?: (number | null)[]) {
-  if (!values) return null;
-  for (let index = values.length - 1; index >= 0; index -= 1) {
-    const value = values[index];
-    if (value != null && Number.isFinite(value)) return value;
-  }
-  return null;
-}
-
 function priceLabel(value: number) {
   return Math.abs(value) < 1 ? value.toFixed(4) : value.toFixed(2);
 }
@@ -394,10 +385,8 @@ export function TradingChart({
     (async () => {
       const { LineStyle } = await import("lightweight-charts");
       if (disposed || seriesRef.current !== series) return;
-      if (seriesRef.current === series) {
-        for (const pl of priceLinesRef.current) {
-          series.removePriceLine(pl as never);
-        }
+      for (const pl of priceLinesRef.current) {
+        series.removePriceLine(pl as never);
       }
       priceLinesRef.current = [];
 
@@ -428,16 +417,16 @@ export function TradingChart({
 
   const legendEntries: { key: string; label: string; value: number; color: string }[] = [];
   const addIndicator = (label: string, values: (number | null)[] | undefined, color: string) => {
-    const value = lastFinite(values);
-    if (value != null) legendEntries.push({ key: `indicator:${label}`, label, value, color });
+    const value = values?.at(-1);
+    if (value != null && Number.isFinite(value)) legendEntries.push({ key: `indicator:${label}`, label, value, color });
   };
   addIndicator("SMA 20", sma, "var(--accent-info)");
-  addIndicator("EMA 49", swing?.ema49, "var(--accent-violet)");
+  addIndicator("EMA 49", swing?.ema49, "var(--accent-violet, #b388ff)");
   addIndicator("EMA 50", swing?.ema50, "var(--accent-warning)");
   addIndicator("EMA 200", swing?.ema200, "var(--accent-info)");
   addIndicator("EMA 200 high", swing?.ema200High, "var(--accent-info)");
   addIndicator("VWAP", vwapSession, "var(--accent-warning)");
-  addIndicator("AVWAP", vwapAnchored, "var(--accent-violet)");
+  addIndicator("AVWAP", vwapAnchored, "var(--accent-violet, #b388ff)");
   for (const level of drawableLevels(levels)) {
     legendEntries.push({
       key: `level:${level.title}:${level.price}`,
@@ -453,7 +442,7 @@ export function TradingChart({
       {legendEntries.length > 0 && (
         <ul
           aria-label="Chart overlay legend"
-          className="absolute left-2 right-14 top-2 z-10 flex max-h-14 flex-wrap gap-x-2 gap-y-1 overflow-y-auto rounded border border-[var(--border)] bg-[var(--card-bg)]/90 px-2 py-1 font-terminal text-[9px] leading-4 text-[var(--text-secondary)] shadow-sm"
+          className="absolute left-2 right-16 top-2 z-10 flex max-h-14 flex-wrap gap-x-2 gap-y-1 overflow-y-auto rounded border border-[var(--border)] bg-[var(--card-bg)] px-2 py-1 font-terminal text-[10px] leading-4 text-[var(--text-secondary)] shadow-sm"
         >
           {legendEntries.map((entry) => (
             <li key={entry.key} className="flex min-w-0 items-center gap-1 whitespace-nowrap">
