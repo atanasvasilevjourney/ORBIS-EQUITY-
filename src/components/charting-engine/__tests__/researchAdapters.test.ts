@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ANALYSIS_FALLBACK,
   RAW_CLOSES_NOTE,
@@ -9,6 +9,12 @@ import {
   readBiasDesk,
   researchDeskStatus,
 } from "../researchAdapters";
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date("2026-12-11T23:00Z"));
+});
+afterEach(() => { vi.useRealTimers(); });
 
 const biasPayload = {
   summary: { asOfDate: "2026-12-11" },
@@ -313,6 +319,12 @@ describe("research analysis adapter", () => {
 });
 
 describe("research snapshot status", () => {
+  it.each([null, "2026-12-01", "2026-12-21", "not-a-date"])("suppresses signals despite a fresh flag for date %s", asOfDate => {
+    const desk = readBiasDesk({ ...biasPayload, summary: { asOfDate } })!;
+    expect(buildBiasRows(desk, "ALL")[0].levels).toEqual([]);
+    expect(desk.stale).toBe(true);
+  });
+
   it("keeps the producer headline and explains suppressed stale observations", () => {
     const desk = readAnalysisDesk({
       summary: { asOfDate: "2026-12-11" },

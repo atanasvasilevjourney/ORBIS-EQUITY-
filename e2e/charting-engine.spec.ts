@@ -5,7 +5,7 @@ const date = lastExpectedEodDate();
 const names = ["MSFT", "AAPL"].map((ticker) => ({
   ticker, companyName: ticker === "MSFT" ? "Microsoft" : "Apple", last: 101, vote: "BUY",
   bias: "LONG", confidence: "HIGH", levels: [{ price: 100, label: "Pivot", kind: "pivot" }],
-  scenarios: [], ideas: [], rsi: 58, compositeScore: 70,
+  scenarios: [], ideas: [], rsi: 58, compositeScore: ticker === "MSFT" ? 80 : 70,
 }));
 const summary = { asOfDate: date, sessionDate: date, names: 2 };
 
@@ -18,12 +18,13 @@ async function desks(page: Page) {
     orders: [], stale: false,
   } }));
   await page.route("**/api/loop", route => route.fulfill({ json: {
-    summary, stale: false, book: [{ ...names[0], side: "LONG", shares: 5, entry: 99, stop: 95, unrealizedPnlUsd: 10 }],
+    summary, stale: false, book: [{ ...names[0], priceAsOfDate: date, side: "LONG", shares: 5, entry: 99, stop: 95, unrealizedPnlUsd: 10 }],
     orders: [{ id: "a", ticker: "MSFT", action: "BUY", type: "LIMIT", shares: 3, limitPrice: 97 }],
     strategy: { donchianVwap: { asOf: date, knownOn: date, entryCandidates: [{ symbol: "AAPL", score: 85, reason: "Breakout" }], exitHints: [] } },
   } }));
   await page.route("**/api/chart/**", route => route.fulfill({ json: {
     ticker: new URL(route.request().url()).pathname.split("/").pop(), interval: "1d", source: "prices_daily",
+    basis: new URL(route.request().url()).searchParams.get("basis") ?? "adjusted",
     candles: ["2024-02-20", date].map(time => ({ time, open: 99, high: 102, low: 98, close: 101 })),
   } }));
 }
@@ -33,6 +34,8 @@ test("module switches preserve selection, request the correct timeframe and flag
   page.on("pageerror", e => errors.push(e.message));
   await desks(page);
   await page.goto("/chart?module=analysis");
+  await expect(page.getByText(/selected MSFT/)).toBeVisible();
+  await expect(page.getByText(/Raw daily/)).toBeVisible();
   await page.getByRole("button", { name: /Select AAPL/ }).click();
   await expect(page.getByText("selected AAPL", { exact: false })).toBeVisible();
   const go = async (id: string) => {

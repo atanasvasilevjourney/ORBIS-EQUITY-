@@ -62,7 +62,7 @@ function ResearchStatus({
       <span className={status.suppressed ? "font-bold text-[var(--accent-warning)]" : undefined}>
         {status.status}
       </span>
-      {status.headline && <span className="min-w-0 truncate" title={status.headline}>Snapshot: {status.headline}</span>}
+      {!status.suppressed && status.headline && <span className="min-w-0 truncate" title={status.headline}>Snapshot: {status.headline}</span>}
       <span>{RAW_CLOSES_NOTE}</span>
     </div>
   );
@@ -318,12 +318,6 @@ function AnalysisSource() {
           signalsSuppressed={desk.signalsSuppressed}
         />
       )}
-      {search && rows.length === 0 && (
-        <p className="text-[10px] font-terminal text-[var(--text-muted)]">
-          {ANALYSIS_FALLBACK}{" "}
-          <Link href="/screener" className="text-[var(--accent-info)] underline underline-offset-2">Open Watchlist</Link>
-        </p>
-      )}
     </div>
   );
 
@@ -337,7 +331,13 @@ function AnalysisSource() {
       asOf={desk?.summary?.asOfDate ?? null}
       stale={desk ? desk.stale || desk.signalsSuppressed : true}
       filters={filters}
-      empty={search ? `No analysis names match this search. ${ANALYSIS_FALLBACK}` : `No stock analysis snapshot available. ${ANALYSIS_FALLBACK}`}
+      empty={<>
+        {search ? "No analysis names match this search." : "No stock analysis snapshot available."} {ANALYSIS_FALLBACK}{" "}
+        <Link
+          href={`/chart?module=screener-tc2000${/^[a-z][a-z0-9.-]{0,9}$/i.test(search.trim()) ? `&symbols=${search.trim().toUpperCase()}` : ""}`}
+          className="text-[var(--accent-info)] underline underline-offset-2"
+        >Open Watchlist</Link>
+      </>}
       detail={(row: AnalysisWorkspaceRow) => <AnalysisDetail name={row.research} />}
     />
   );
