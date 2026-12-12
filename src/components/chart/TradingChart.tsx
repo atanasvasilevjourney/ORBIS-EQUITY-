@@ -82,6 +82,31 @@ function lineOverlayData(candles: Candle[], values: (number | null)[]) {
   return candles.flatMap((c, i) => (values[i] == null ? [] : [{ time: c.time as never, value: values[i] as number }]));
 }
 
+function drawableLevels(levels: ChartLevel[]) {
+  const ideaLines = levels.filter((level) => level.title.startsWith("idea "));
+  const other = levels.filter((level) => !level.title.startsWith("idea "));
+  const seen = new Set<string>();
+  return [...ideaLines, ...other.slice(0, 8)].filter((level) => {
+    const key = `${level.title}:${level.price}`;
+    if (seen.has(key) || !Number.isFinite(level.price)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+function lastFinite(values?: (number | null)[]) {
+  if (!values) return null;
+  for (let index = values.length - 1; index >= 0; index -= 1) {
+    const value = values[index];
+    if (value != null && Number.isFinite(value)) return value;
+  }
+  return null;
+}
+
+function priceLabel(value: number) {
+  return Math.abs(value) < 1 ? value.toFixed(4) : value.toFixed(2);
+}
+
 export function TradingChart({
   candles,
   sma,
@@ -110,10 +135,13 @@ export function TradingChart({
     const el = wrap.current;
     if (!el || candles.length < 2) return;
 
-    setChartReady(0);
     let disposed = false;
     let ro: ResizeObserver | null = null;
     let raf = 0;
+    let ownedChart: ReturnType<typeof import("lightweight-charts").createChart> | null = null;
+    let ownedSeries: ReturnType<
+      ReturnType<typeof import("lightweight-charts").createChart>["addCandlestickSeries"]
+    > | null = null;
 
     const mount = async () => {
       const width = el.clientWidth;
@@ -159,6 +187,7 @@ export function TradingChart({
         },
       });
       chartRef.current = chart;
+      ownedChart = chart;
 
       const candleSeries = chart.addCandlestickSeries({
         upColor: bull,
@@ -169,6 +198,7 @@ export function TradingChart({
         wickDownColor: bear,
       });
       seriesRef.current = candleSeries;
+      ownedSeries = candleSeries;
 
       candleSeries.setData(
         candles.map((c) => ({
@@ -201,7 +231,7 @@ export function TradingChart({
           lineWidth: 1,
           priceLineVisible: false,
           lastValueVisible: false,
-          title: "SMA 20",
+          title: "",
         });
         line.setData(lineOverlayData(candles, sma));
       }
@@ -213,8 +243,8 @@ export function TradingChart({
           color: warn,
           lineWidth: 2,
           priceLineVisible: false,
-          lastValueVisible: true,
-          title: "EMA 50",
+          lastValueVisible: false,
+          title: "",
         });
         line.setData(lineOverlayData(candles, swing.ema50));
       }
@@ -225,7 +255,7 @@ export function TradingChart({
           lineStyle: LineStyle.Dotted,
           priceLineVisible: false,
           lastValueVisible: false,
-          title: "EMA 49",
+          title: "",
         });
         line.setData(lineOverlayData(candles, swing.ema49));
       }
@@ -234,8 +264,8 @@ export function TradingChart({
           color: info,
           lineWidth: 2,
           priceLineVisible: false,
-          lastValueVisible: true,
-          title: "EMA 200",
+          lastValueVisible: false,
+          title: "",
         });
         line.setData(lineOverlayData(candles, swing.ema200));
       }
@@ -245,8 +275,8 @@ export function TradingChart({
           lineWidth: 1,
           lineStyle: LineStyle.Dashed,
           priceLineVisible: false,
-          lastValueVisible: true,
-          title: "EMA 200 hi",
+          lastValueVisible: false,
+          title: "",
         });
         line.setData(lineOverlayData(candles, swing.ema200High));
       }
@@ -256,8 +286,8 @@ export function TradingChart({
           color: warn,
           lineWidth: 2,
           priceLineVisible: false,
-          lastValueVisible: true,
-          title: "VWAP",
+          lastValueVisible: false,
+          title: "",
         });
         line.setData(lineOverlayData(candles, vwapSession));
       }
@@ -267,8 +297,8 @@ export function TradingChart({
           lineWidth: 1,
           lineStyle: LineStyle.Dashed,
           priceLineVisible: false,
-          lastValueVisible: true,
-          title: "AVWAP",
+          lastValueVisible: false,
+          title: "",
         });
         line.setData(lineOverlayData(candles, vwapAnchored));
       }
@@ -308,15 +338,17 @@ export function TradingChart({
       disposed = true;
       if (raf) cancelAnimationFrame(raf);
       ro?.disconnect();
-      if (seriesRef.current) {
+      if (ownedSeries && seriesRef.current === ownedSeries) {
         for (const pl of priceLinesRef.current) {
-          seriesRef.current.removePriceLine(pl as never);
+          ownedSeries.removePriceLine(pl as never);
         }
+        priceLinesRef.current = [];
+        seriesRef.current = null;
       }
-      priceLinesRef.current = [];
-      chartRef.current?.remove();
-      chartRef.current = null;
-      seriesRef.current = null;
+      if (ownedChart && chartRef.current === ownedChart) {
+        ownedChart.remove();
+        chartRef.current = null;
+      }
     };
   }, [candles, sma, swing, vwapSession, vwapAnchored, segments, height, theme]);
 
@@ -357,35 +389,33 @@ export function TradingChart({
   useEffect(() => {
     const series = seriesRef.current;
     if (!series || candles.length < 2 || chartReady === 0) return;
+    let disposed = false;
 
     (async () => {
       const { LineStyle } = await import("lightweight-charts");
-      if (seriesRef.current) {
+      if (disposed || seriesRef.current !== series) return;
+      if (seriesRef.current === series) {
         for (const pl of priceLinesRef.current) {
-          seriesRef.current.removePriceLine(pl as never);
+          series.removePriceLine(pl as never);
         }
       }
       priceLinesRef.current = [];
 
-      const ideaLines = levels.filter((lv) => lv.title.startsWith("idea "));
-      const other = levels.filter((lv) => !lv.title.startsWith("idea "));
-      const drawn = [...ideaLines, ...other.slice(0, 8)];
-      const seen = new Set<string>();
-      for (const lv of drawn) {
-        const key = `${lv.title}:${lv.price}`;
-        if (seen.has(key) || !Number.isFinite(lv.price)) continue;
-        seen.add(key);
+      for (const lv of drawableLevels(levels)) {
         const line = series.createPriceLine({
           price: lv.price,
           color: resolveColor(lv.color),
           lineWidth: 1,
           lineStyle: lv.dashed ? LineStyle.Dashed : LineStyle.Solid,
           axisLabelVisible: true,
-          title: lv.title,
+          title: "",
         });
         priceLinesRef.current.push(line);
       }
     })();
+    return () => {
+      disposed = true;
+    };
   }, [levelsSig, levels, candles.length, theme, chartReady]);
 
   if (candles.length < 2) {
@@ -395,5 +425,48 @@ export function TradingChart({
       </div>
     );
   }
-  return <div ref={wrap} className="w-full min-w-0" style={{ height }} />;
+
+  const legendEntries: { key: string; label: string; value: number; color: string }[] = [];
+  const addIndicator = (label: string, values: (number | null)[] | undefined, color: string) => {
+    const value = lastFinite(values);
+    if (value != null) legendEntries.push({ key: `indicator:${label}`, label, value, color });
+  };
+  addIndicator("SMA 20", sma, "var(--accent-info)");
+  addIndicator("EMA 49", swing?.ema49, "var(--accent-violet)");
+  addIndicator("EMA 50", swing?.ema50, "var(--accent-warning)");
+  addIndicator("EMA 200", swing?.ema200, "var(--accent-info)");
+  addIndicator("EMA 200 high", swing?.ema200High, "var(--accent-info)");
+  addIndicator("VWAP", vwapSession, "var(--accent-warning)");
+  addIndicator("AVWAP", vwapAnchored, "var(--accent-violet)");
+  for (const level of drawableLevels(levels)) {
+    legendEntries.push({
+      key: `level:${level.title}:${level.price}`,
+      label: level.title,
+      value: level.price,
+      color: level.color,
+    });
+  }
+
+  return (
+    <div className="relative w-full min-w-0 overflow-hidden" style={{ height }}>
+      <div ref={wrap} className="absolute inset-0 min-w-0" />
+      {legendEntries.length > 0 && (
+        <ul
+          aria-label="Chart overlay legend"
+          className="absolute left-2 right-14 top-2 z-10 flex max-h-14 flex-wrap gap-x-2 gap-y-1 overflow-y-auto rounded border border-[var(--border)] bg-[var(--card-bg)]/90 px-2 py-1 font-terminal text-[9px] leading-4 text-[var(--text-secondary)] shadow-sm"
+        >
+          {legendEntries.map((entry) => (
+            <li key={entry.key} className="flex min-w-0 items-center gap-1 whitespace-nowrap">
+              <span
+                aria-hidden="true"
+                className="inline-block h-1.5 w-1.5 shrink-0 rounded-full"
+                style={{ backgroundColor: entry.color }}
+              />
+              <span>{entry.label} {priceLabel(entry.value)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
 }
