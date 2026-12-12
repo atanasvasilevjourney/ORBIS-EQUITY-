@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createServerClient } from "@/lib/supabase/server";
 import { scaleOhlc } from "@/lib/adjustOhlc";
 import { projectSwing } from "@/lib/chartEma";
+import { computeVolatilityStudy } from "@/lib/chartVolatility";
 import { rateLimitAllowed } from "@/lib/rateLimit";
 import { vwapOverlaysForIntraday } from "@/lib/vwap";
 import { cachedYahooJson } from "@/lib/yahooCache";
@@ -160,6 +161,7 @@ export async function GET(
     const projected = projectSwing(candles, 400);
     const view = projected.candles;
     const closes = view.map((c) => c.close);
+    const volatility = computeVolatilityStudy(view);
     return NextResponse.json({
       ticker,
       interval: "1d",
@@ -169,6 +171,7 @@ export async function GET(
       candles: view,
       sma20: sma(closes, 20),
       swing: projected.swing,
+      volatility,
       fallbackFrom5m: requested === "5m",
     });
   } catch (err) {

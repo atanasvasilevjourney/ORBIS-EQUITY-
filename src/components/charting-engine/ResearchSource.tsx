@@ -179,6 +179,9 @@ function AnalysisDetail({ name }: { name: AnalysisName }) {
       </Panel>
 
       <Panel title="INDICATORS">
+        <p className="mb-2 text-[10px] leading-relaxed text-[var(--text-muted)]">
+          Price MACD &amp; moving averages below. Chart pane adds ATR% volatility with SMA(20) and MACD on that series.
+        </p>
         <div className="space-y-1 font-terminal text-xs">
           {signals.map(([label, code, description]) => (
             <div key={label} className="grid grid-cols-[5.5rem_3rem_1fr] items-center gap-2 border-b border-[var(--border)] py-1 last:border-0">
