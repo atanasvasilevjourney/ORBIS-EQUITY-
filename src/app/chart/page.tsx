@@ -25,7 +25,9 @@ function Source({ id }: { id: ModuleId }) {
 }
 
 export default function ChartPage() {
-  const active = getModule(useSearchParams().get("module"));
+  const params = useSearchParams();
+  const active = getModule(params.get("module"));
+  const basket = params.get("symbols");
   const drawer = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     drawer.current?.close();
@@ -36,7 +38,7 @@ export default function ChartPage() {
         <h2 className="px-3 pb-1 pt-5 text-[10px] font-terminal uppercase tracking-[.15em] text-[var(--text-secondary)]">{group}</h2>
       )}
       <Link
-        href={`/chart?module=${id}`}
+        href={`/chart?module=${id}${basket !== null ? `&symbols=${encodeURIComponent(basket)}` : ""}`}
         aria-current={active.id === id ? "page" : undefined}
         onClick={() => { if (active.id === id) drawer.current?.close(); }}
         className={`flex items-center gap-3 rounded-lg px-3 py-3 text-sm transition-colors ${

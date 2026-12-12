@@ -93,6 +93,11 @@ test("linked symbols survive redirects without changing the saved watchlist; por
   await page.goto("/trade?symbols=AMP,AVGO");
   await expect(page.getByText("AMP outside Portfolio Studio")).toBeVisible();
   await expect(page.getByRole("link", { name: "Portfolio Studio" })).toHaveCount(0);
+  for (const label of ["Watchlist", "Trade"]) {
+    await page.locator("aside").getByRole("link", { name: label, exact: true }).click();
+    await expect(page.getByRole("heading", { level: 1, name: label })).toBeVisible();
+    await expect(page.getByText(/Linked symbols · AMP,AVGO/)).toBeVisible();
+  }
   await page.getByRole("button", { name: "Select AVGO" }).click();
   expect(await page.evaluate(() => localStorage.getItem("orbis-focus-universe"))).toBeNull();
   await page.getByRole("link", { name: "Portfolio Studio" }).click();
