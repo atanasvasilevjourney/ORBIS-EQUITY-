@@ -1,0 +1,56 @@
+import { describe, expect, it } from "vitest";
+import { buildScreenerRow } from "@/lib/screenerEnrich";
+
+describe("buildScreenerRow", () => {
+  it("preserves missing radar metrics as null instead of inventing zeros", () => {
+    const row = buildScreenerRow(
+      {
+        symbol: "MSFT",
+        state: null,
+        quality_rank: null,
+        z_mom: null,
+        f_ewmac: null,
+        z_52: null,
+        breakout_active: null,
+        volume_confirmed: null,
+        kama_regime: null,
+        adx: null,
+        entry_timing: null,
+        convergence_count: null,
+        state_changed_at: null,
+      },
+      {
+        company_name: "Microsoft",
+        sector: "Technology",
+        country: "US",
+        exchange: "NASDAQ",
+        tier: "us_large",
+      },
+      undefined,
+      undefined,
+      {
+        orbisScore: null,
+        signalSource: "trend_radar",
+        strategyAsOf: null,
+        hasTrendRadar: false,
+      }
+    );
+
+    expect(row).toMatchObject({
+      hasTrendRadar: false,
+      state: null,
+      rank: null,
+      zMom: null,
+      fEwmac: null,
+      z52: null,
+      breakout: null,
+      volumeConfirmed: null,
+      kamaRegime: null,
+      convergence: null,
+      dayPct: null,
+      dayPctSource: null,
+      relVolume: null,
+      pctFromHigh: null,
+    });
+  });
+});
