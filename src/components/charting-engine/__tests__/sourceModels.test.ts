@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   parseLoopPayload,
   parseOrbPayload,
@@ -6,6 +6,21 @@ import {
 } from "../sourceModels";
 
 describe("parseOrbPayload", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-11T23:00Z"));
+  });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it("uses the traded session, not just the run date, for paper orders", () => {
+    const desk = parseOrbPayload({
+      summary: { asOfDate: "2026-12-11", sessionDate: "2026-11-01" },
+      watch: [{ ticker: "F", entry: 10 }], orders: [{ ticker: "F" }], stale: false,
+    });
+    expect(desk.rows[0].levels).toEqual([]);
+    expect(desk.orders).toEqual([]);
+    expect(desk.stale).toBe(true);
+  });
   it("maps the live API shape to session-matched 5m rows and paper orders", () => {
     const desk = parseOrbPayload({
       summary: {
@@ -263,6 +278,14 @@ describe("parseLoopPayload", () => {
       names: 1,
       openRiskPct: null,
     });
+  });
+
+  it("does not trust a fresh flag when a position has no valid dated market price", () => {
+    for (const patch of [{ priceAsOfDate: null }, { priceAsOfDate: "2026-12-14" }, { last: 0 }]) {
+      const desk = parseLoopPayload({ ...payload, book: [{ ...payload.book[0], ...patch }] }, "2026-12-12");
+      expect(desk.positions.donchian[0].levels).toEqual([]);
+      expect(desk.positions.donchian[0].referencePrice).toBeNull();
+    }
   });
 
   it("maps order limit context and merges entry and exit signals", () => {

@@ -51,6 +51,16 @@ export function isEodStale(asOf: string | null | undefined, now = new Date()): b
   return a < floor;
 }
 
+export function isCalendarDate(value: string): boolean {
+  return /^\d{4}-\d\d-\d\d$/.test(value) && Number.isFinite(Date.parse(value)) &&
+    new Date(value).toISOString().slice(0, 10) === value;
+}
+
+/** A snapshot must be both recent and knowable on the New York calendar. */
+export function isSnapshotStale(date: string | null | undefined, now = new Date()): boolean {
+  return !date || !isCalendarDate(date) || date > nyCalendarDate(now) || isEodStale(date, now);
+}
+
 export function calendarDaysBetween(fromIso: string, toIso: string): number {
   const a = new Date(`${fromIso.slice(0, 10)}T12:00:00Z`).getTime();
   const b = new Date(`${toIso.slice(0, 10)}T12:00:00Z`).getTime();

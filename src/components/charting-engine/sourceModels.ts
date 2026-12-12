@@ -1,5 +1,5 @@
 import type { ChartLevel } from "@/components/chart/TradingChart";
-import { isEodStale } from "@/lib/freshness";
+import { isSnapshotStale } from "@/lib/freshness";
 import { loopStrategyGate } from "@/lib/loopBookMtm";
 
 export type OrbRowModel = {
@@ -188,8 +188,8 @@ export function parseOrbPayload(payload: unknown): OrbDeskModel {
   const summary = record(root.summary);
   const asOfDate = text(summary.asOfDate);
   const sessionDate = text(summary.sessionDate);
-  const stale = root.stale !== false;
-  const visibleLevels = !stale && sessionDate !== null;
+  const stale = root.stale !== false || root.signalsSuppressed === true ||
+    isSnapshotStale(asOfDate ?? sessionDate) || isSnapshotStale(sessionDate);
   const malformed =
     !rootIsRecord ||
     invalidOptionalRecord(root.summary) ||
@@ -211,13 +211,13 @@ export function parseOrbPayload(payload: unknown): OrbDeskModel {
       open: number(raw.open),
       orHigh: number(raw.orHigh),
       orLow: number(raw.orLow),
-      status: text(raw.status)?.toUpperCase() ?? "WATCH",
+      status: stale ? "WATCH" : text(raw.status)?.toUpperCase() ?? "WATCH",
       entry: number(raw.entry),
       stop: number(raw.stop),
       takeProfit: number(raw.takeProfit),
       shares: number(raw.shares),
       rMultiple: number(raw.rMultiple),
-      levels: orbLevels(raw, visibleLevels),
+      levels: orbLevels(raw, !stale),
     }];
   });
   const orders = stale
@@ -260,10 +260,7 @@ function loopSummary(
 ): LoopSummaryModel | null {
   if (!isRecord(value)) return null;
   const asOfDate = text(value.asOfDate);
-  const stale =
-    typeof value.stale === "boolean"
-      ? value.stale
-      : staleFallback || isEodStale(asOfDate, now);
+  const stale = staleFallback || value.stale === true || isSnapshotStale(asOfDate, now);
   return {
     asOfDate,
     equity: number(value.equity),
@@ -291,18 +288,10 @@ function loopPosition(
   const stop = number(raw.stop);
   const priceAsOfDate = text(raw.priceAsOfDate);
   const explicitStatus = text(raw.priceStatus);
-  const priceStatus: LoopPositionModel["priceStatus"] =
-    sleeveStale
-      ? "stale"
-      : explicitStatus === "fresh" ||
-          explicitStatus === "stale" ||
-          explicitStatus === "unknown"
-        ? explicitStatus
-        : !priceAsOfDate
-          ? "unknown"
-          : isEodStale(priceAsOfDate, now)
-            ? "stale"
-            : "fresh";
+  const last = number(raw.last);
+  let priceStatus: LoopPositionModel["priceStatus"] = "fresh";
+  if (!priceAsOfDate || !last || last <= 0 || explicitStatus === "unknown") priceStatus = "unknown";
+  else if (sleeveStale || explicitStatus === "stale" || isSnapshotStale(priceAsOfDate, now)) priceStatus = "stale";
   const priceReason =
     text(raw.priceReason) ??
     (priceStatus === "unknown"
@@ -316,11 +305,11 @@ function loopPosition(
     symbol: ticker,
     companyName: text(raw.companyName) ?? undefined,
     sleeve,
-    referencePrice: priceStatus === "fresh" ? number(raw.last) ?? entry : null,
+    referencePrice: priceStatus === "fresh" ? last : null,
     sessionDate,
     shares: number(raw.shares),
     entry,
-    last: number(raw.last),
+    last,
     stop,
     riskUsd: number(raw.riskUsd),
     sector: text(raw.sector),
@@ -383,7 +372,7 @@ export function parseLoopPayload(
   const root = record(payload);
   const summary = record(root.summary);
   const asOfDate = text(summary.asOfDate);
-  const stale = root.stale !== false;
+  const stale = root.stale !== false || isSnapshotStale(asOfDate, nowDate);
   const xs = record(root.xs);
   const xsSummary = record(xs.summary);
   const xsAsOfDate = text(xsSummary.asOfDate);

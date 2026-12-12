@@ -7,6 +7,14 @@ import {
 } from "@/lib/loopBookMtm";
 
 describe("loopBookMtm", () => {
+  it("rejects a zero or malformed mark instead of overwriting a valid close", () => {
+    const map = latestCloseBySymbol([
+      { symbol: "MSFT", date: "2026-12-09", close: 97 },
+      { symbol: "MSFT", date: "2026-12-10", close: 0 },
+      { symbol: "MSFT", date: "unknown", close: 123 },
+    ]);
+    expect(map.get("MSFT")).toEqual({ date: "2026-12-09", close: 97 });
+  });
   it("picks the newest bar per symbol", () => {
     const map = latestCloseBySymbol([
       { symbol: "AAPL", date: "2026-10-01", close: 100 },
@@ -64,6 +72,8 @@ describe("loopBookMtm", () => {
 
   it("gates strategy batches on their own NYSE dates", () => {
     const now = new Date("2026-12-12T02:00:00Z");
+    expect(loopStrategyGate("2026-12-16", "2026-12-11", now).suppressed).toBe(true);
+    expect(loopStrategyGate("invalid", "2026-12-11", now).suppressed).toBe(true);
 
     expect(loopStrategyGate("2026-12-11", "2026-12-11", now)).toEqual({
       suppressed: false,

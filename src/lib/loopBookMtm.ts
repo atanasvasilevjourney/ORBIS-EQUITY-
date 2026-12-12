@@ -1,6 +1,6 @@
 /** Mark LOOP open book to latest EOD bar in prices_daily (display-only MTM). */
 
-import { isEodStale, nyCalendarDate } from "@/lib/freshness";
+import { isCalendarDate, isSnapshotStale, nyCalendarDate } from "@/lib/freshness";
 
 export type LoopBookInput = {
   ticker: string;
@@ -36,8 +36,9 @@ export function latestCloseBySymbol(bars: PriceBar[]): Map<string, { close: numb
   const best = new Map<string, { close: number; date: string }>();
   for (const b of bars) {
     const px = parsePx(b.adj_close ?? b.close);
-    if (px == null) continue;
+    if (px == null || px <= 0) continue;
     const d = String(b.date).slice(0, 10);
+    if (!isCalendarDate(d)) continue;
     const cur = best.get(b.symbol);
     if (!cur || d > cur.date) {
       best.set(b.symbol, { close: px, date: d });
@@ -56,9 +57,9 @@ function calendarDaysBetween(startIso: string, endIso: string): number {
 export function enrichLoopBookWithPrices(
   book: LoopBookInput[],
   bars: PriceBar[],
-  _todayIso?: string
+  todayIso = nyCalendarDate()
 ): { rows: LoopBookEnriched[]; priceAsOfDate: string | null } {
-  const latest = latestCloseBySymbol(bars);
+  const latest = latestCloseBySymbol(bars.filter(bar => bar.date?.slice(0, 10) <= todayIso));
   let maxDate: string | null = null;
 
   const rows = book.map((row) => {
@@ -99,11 +100,11 @@ export function loopStrategyGate(
   if (!asOf || !knownOn) {
     return { suppressed: true, reason: "Strategy availability is unknown." };
   }
-  if (isEodStale(asOf, now)) {
+  if (isSnapshotStale(asOf, now)) {
     return { suppressed: true, reason: `Strategy snapshot ${asOf} is stale.` };
   }
   const knownDate = knownOn.slice(0, 10);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(knownDate)) {
+  if (!isCalendarDate(knownDate)) {
     return { suppressed: true, reason: "Strategy known-on date is unknown." };
   }
   const today = nyCalendarDate(now);

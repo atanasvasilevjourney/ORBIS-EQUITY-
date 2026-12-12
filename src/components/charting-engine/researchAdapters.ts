@@ -1,5 +1,5 @@
 import type { ChartLevel } from "@/components/chart/TradingChart";
-import { isEodStale, nyCalendarDate } from "@/lib/freshness";
+import { isSnapshotStale } from "@/lib/freshness";
 
 type JsonRecord = Record<string, unknown>;
 
@@ -249,7 +249,6 @@ function readAnalysisName(value: unknown): AnalysisName | null {
 function readDesk<T>(value: unknown, readName: (row: unknown) => T | null): Desk<T> | null {
   if (!isRecord(value) || !Array.isArray(value.names)) return null;
   const run = summary(value.summary);
-  const date = run?.asOfDate;
   return {
     summary: run,
     names: value.names.flatMap((row) => {
@@ -258,8 +257,7 @@ function readDesk<T>(value: unknown, readName: (row: unknown) => T | null): Desk
     }),
     headline: text(value.headline),
     // Missing freshness metadata is treated as stale so overlays fail closed.
-    stale: value.stale !== false || !date || !/^\d{4}-\d\d-\d\d$/.test(date) ||
-      date > nyCalendarDate() || isEodStale(date),
+    stale: value.stale !== false || isSnapshotStale(run?.asOfDate),
     signalsSuppressed: value.signalsSuppressed === true,
   };
 }
