@@ -1,6 +1,9 @@
 import type { Candle } from "@/components/chart/TradingChart";
 
 const NY = "America/New_York";
+const sessionFormat = new Intl.DateTimeFormat("en-CA", {
+  timeZone: NY, year: "numeric", month: "2-digit", day: "2-digit",
+});
 
 function barMs(time: string | number): number {
   if (typeof time === "number") return time * 1000;
@@ -10,27 +13,14 @@ function barMs(time: string | number): number {
 
 /** Calendar date in US/Eastern (session boundary for listed equities). */
 export function etSessionKey(time: string | number): string {
-  const ms = barMs(time);
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: NY,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(ms);
-}
-
-function etDayOfWeek(time: string | number): number {
-  const wd =
-    new Intl.DateTimeFormat("en-US", { timeZone: NY, weekday: "short" }).format(barMs(time)) ?? "Mon";
-  return ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(wd);
+  return sessionFormat.format(barMs(time));
 }
 
 /** Monday session date (ET) for the bar's week — anchor for multi-day AVWAP on 5m tape. */
 export function etWeekAnchorKey(time: string | number): string {
-  const ms = barMs(time);
-  const dow = etDayOfWeek(time);
-  const offset = dow === 0 ? 6 : dow - 1;
-  return etSessionKey(ms - offset * 86_400_000);
+  const day = new Date(`${etSessionKey(time)}T00:00:00Z`);
+  day.setUTCDate(day.getUTCDate() - (day.getUTCDay() + 6) % 7);
+  return day.toISOString().slice(0, 10);
 }
 
 export function typicalPrice(c: Pick<Candle, "high" | "low" | "close">): number {
@@ -56,6 +46,7 @@ function cumulativeVwap(
       key = k;
       cumPv = 0;
       cumVol = 0;
+      last = null;
     }
     const vol = c.volume != null && c.volume > 0 ? c.volume : 0;
     if (vol > 0) {

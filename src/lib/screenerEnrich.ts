@@ -12,17 +12,17 @@ type FundSnap = {
 
 type RadarSnap = {
   symbol: string;
-  state: number;
-  quality_rank: number;
-  z_mom: number;
-  f_ewmac: number;
-  z_52: number;
-  breakout_active: boolean;
-  volume_confirmed: boolean;
+  state: number | null;
+  quality_rank: number | null;
+  z_mom: number | null;
+  f_ewmac: number | null;
+  z_52: number | null;
+  breakout_active: boolean | null;
+  volume_confirmed: boolean | null;
   kama_regime?: number | null;
   adx?: number | null;
   entry_timing?: string | null;
-  convergence_count: number;
+  convergence_count: number | null;
   state_changed_at: string | null;
 };
 
@@ -71,16 +71,21 @@ export function buildScreenerRow(
     z52: r.z_52,
     breakout: r.breakout_active,
     volumeConfirmed: r.volume_confirmed,
-    kamaRegime: r.kama_regime ?? 0,
+    kamaRegime: r.kama_regime ?? null,
     adx: r.adx ?? null,
     entryTiming: r.entry_timing ?? null,
     convergence: r.convergence_count,
     stateChangedAt: r.state_changed_at,
     dayPct: dayFromTape ?? r.z_mom,
-    dayPctSource: dayFromTape != null ? ("session_close" as const) : ("trend_radar" as const),
+    dayPctSource:
+      dayFromTape != null
+        ? ("session_close" as const)
+        : r.z_mom != null
+          ? ("trend_radar" as const)
+          : null,
     relVolume: r.f_ewmac,
     relVolumeNote: "Relative share volume (today vs 50d average), not options flow.",
-    pctFromHigh: r.z_52 * 100,
+    pctFromHigh: r.z_52 == null ? null : r.z_52 * 100,
     price: refreshed.price,
     priceAsOf: refreshed.priceAsOf,
     quoteStale: refreshed.quoteStale,

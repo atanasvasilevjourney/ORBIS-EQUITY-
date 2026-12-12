@@ -1,6 +1,7 @@
 "use client";
 
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
+import { getModule } from "@/components/charting-engine/modules";
 import { FilterChip } from "@/components/ui/FilterChip";
 import { useFocusUniverse } from "@/hooks/useFocusUniverse";
 import { splitDeskChipPreview } from "@/lib/focusUniverse";
@@ -10,13 +11,18 @@ import { useDeskUniverseUi } from "@/components/universe/deskUniverseUiContext";
 
 export function DeskUniverseStrip() {
   const pathname = usePathname();
+  const search = useSearchParams();
+  const chartScan = getModule(search.get("module")).id.startsWith("screener-") && !search.has("symbols");
   const showIndexDesks =
-    pathname.startsWith("/ema200") || pathname.startsWith("/screener") || pathname.startsWith("/trade");
+    pathname.startsWith("/ema200") || pathname === "/chart";
   const { desk, symbols, setDesk, isWatchlist } = useFocusUniverse();
   const { openDrawer, showFirstAddNudge, acceptFirstAddNudge, dismissFirstAddNudgeUi } =
     useDeskUniverseUi();
   const accent = isWatchlist ? "var(--accent-desk)" : "var(--accent-info)";
   const { visible, hiddenCount } = splitDeskChipPreview(symbols);
+
+  // Research snapshots and paper books have their own universes.
+  if (pathname === "/chart" && !chartScan) return null;
 
   return (
     <div
@@ -24,7 +30,7 @@ export function DeskUniverseStrip() {
       style={{ background: "var(--panel-bg)", backdropFilter: "blur(10px)" }}
     >
       <div
-        className="mx-auto max-w-[1600px] px-3 sm:px-5 py-2 flex flex-wrap items-center gap-x-2 gap-y-1.5 text-[10px] font-terminal"
+        className="mx-auto max-w-[1600px] px-3 sm:px-5 py-2 flex flex-wrap items-center gap-x-2 gap-y-1.5 text-[10px] font-terminal max-sm:[&_button]:min-h-9"
         data-universe-desk={desk}
       >
         <span className="text-[var(--text-muted)] uppercase tracking-wide shrink-0 w-full sm:w-auto">

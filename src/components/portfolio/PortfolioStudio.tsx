@@ -61,6 +61,8 @@ export function PortfolioStudio() {
   const [lagged, setLagged] = useState(holdings);
 
   useEffect(() => {
+    const symbol = new URLSearchParams(window.location.search).get("symbol")?.toUpperCase();
+    if (symbol && /^[A-Z0-9.-]{1,20}$/.test(symbol)) setQuery(symbol);
     try {
       const raw = localStorage.getItem(STORE);
       if (raw) {
@@ -81,6 +83,12 @@ export function PortfolioStudio() {
     }
     setReady(true);
   }, []);
+
+  useEffect(() => {
+    if (ready && new URLSearchParams(window.location.search).has("symbol")) {
+      document.getElementById("pf-search")?.scrollIntoView({ block: "center" });
+    }
+  }, [ready]);
 
   useEffect(() => {
     if (!ready) return;
@@ -306,6 +314,9 @@ export function PortfolioStudio() {
 
           <div className="mt-4">
             <label className="pf-kicker" htmlFor="pf-search">Add a stock</label>
+            <p className="my-1 text-xs text-[var(--text-secondary)]">
+              Simulated portfolio · adding a stock scales existing weights proportionally. No orders are placed.
+            </p>
             <input
               id="pf-search"
               value={query}
@@ -333,7 +344,9 @@ export function PortfolioStudio() {
                         }}
                       >
                         <span><span className="font-terminal">{a.symbol}</span> · {a.name}</span>
-                        <span className="text-[11px] text-[var(--text-muted)]">{a.countryCode} · {a.sector.split(" ")[0]}</span>
+                        <span className="text-[11px] text-[var(--text-secondary)]">
+                          {inBook ? "Already held" : equityCount >= 12 ? "12-stock limit" : "Add at 5%"}
+                        </span>
                       </button>
                     </li>
                   );

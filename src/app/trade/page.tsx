@@ -1,7 +1,7 @@
-"use client";
+import { redirect } from "next/navigation";
 
-import { WatchlistChartsWorkspace } from "@/components/desk/WatchlistChartsWorkspace";
-
-export default function TradePage() {
-  return <WatchlistChartsWorkspace variant="tos" />;
+export default function TradePage({ searchParams }: { searchParams: { symbols?: string } }) {
+  const params = new URLSearchParams({ module: "screener-tos" });
+  if (typeof searchParams.symbols === "string") params.set("symbols", searchParams.symbols);
+  redirect(`/chart?${params}`);
 }

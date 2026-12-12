@@ -24,7 +24,8 @@ function sma(values: number[], period: number): (number | null)[] {
 }
 
 function clampBar(o: number, h: number, l: number, c: number, vol?: number, time?: string | number): Candle | null {
-  if (![o, h, l, c].every(Number.isFinite)) return null;
+  if (![o, h, l, c].every(n => Number.isFinite(n) && n > 0)) return null;
+  if (h < l || (vol != null && (!Number.isFinite(vol) || vol < 0))) return null;
   const high = Math.max(h, o, c);
   const low = Math.min(l, o, c);
   if (low > high) return null;
@@ -50,7 +51,7 @@ async function yahoo5m(ticker: string): Promise<Candle[]> {
     const out: Candle[] = [];
     let lastTs = -1;
     for (let i = 0; i < ts.length; i++) {
-      if (ts[i] <= lastTs) continue;
+      if (!Number.isInteger(ts[i]) || ts[i] <= lastTs) continue;
       const bar = clampBar(
         Number(q.open?.[i]),
         Number(q.high?.[i]),
@@ -82,6 +83,7 @@ export async function GET(
     return NextResponse.json({ error: "Rate limit exceeded" }, { status: 429 });
   }
   const requested = req.nextUrl.searchParams.get("interval") === "5m" ? "5m" : "1d";
+  const raw = req.nextUrl.searchParams.get("basis") === "raw";
 
   try {
     if (requested === "5m") {
@@ -128,7 +130,7 @@ export async function GET(
             low: Number(r.low ?? r.close),
             close,
           },
-          r.adj_close == null ? close : Number(r.adj_close)
+          raw || r.adj_close == null ? close : Number(r.adj_close)
         );
         return clampBar(
           scaled.open,
@@ -142,13 +144,15 @@ export async function GET(
       .filter((c): c is Candle => c != null)
       .reverse();
     let source = "prices_daily";
-    // Short stored history reseeds EMA200. Prefer a long adjusted Yahoo series.
-    if (candles.length < 1200) {
+    // Analysis and bias are computed on raw prices_daily bars. Never splice
+    // adjusted history into those series or silently change their price basis.
+    if (!raw && candles.length < 1200) {
       const yahoo = await fetchYahooDaily(ticker, "10y");
       const fromYahoo = yahoo
         .map((b) => clampBar(b.open, b.high, b.low, b.close, b.volume, b.date))
         .filter((c): c is Candle => c != null);
-      if (fromYahoo.length > candles.length) {
+      if (fromYahoo.length > candles.length &&
+          (!candles.length || fromYahoo[fromYahoo.length - 1].time >= candles[candles.length - 1].time)) {
         candles = fromYahoo;
         source = "yahoo_eod";
       }
@@ -160,6 +164,7 @@ export async function GET(
       ticker,
       interval: "1d",
       source,
+      basis: raw ? "raw" : "adjusted",
       delayed: source === "yahoo_eod",
       candles: view,
       sma20: sma(closes, 20),

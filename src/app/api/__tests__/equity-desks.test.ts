@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createMockSupabase } from "./helpers/mockSupabase";
-import { lastExpectedEodDate } from "@/lib/freshness";
+import { lastExpectedEodDate, previousTradingDayIso } from "@/lib/freshness";
 
 const mockCreateServerClient = vi.fn();
 
@@ -68,6 +68,7 @@ vi.mock("@/lib/cockpitDeskSummaries", () => ({
 }));
 
 const asOf = lastExpectedEodDate();
+const priorAsOf = previousTradingDayIso(asOf);
 
 describe("GET /api/health", () => {
   beforeEach(() => {
@@ -218,7 +219,7 @@ describe("GET /api/loop", () => {
               equity: 100000,
               deployed_pct: 0.5,
               open_risk_pct: 0.02,
-              names: 1,
+              names: 0,
               posture: 62,
               status: "ok",
               headline: "1 name",
@@ -250,6 +251,44 @@ describe("GET /api/loop", () => {
               days_held: 4,
               opened_at: asOf,
             },
+            {
+              symbol: "IBM",
+              company_name: "IBM",
+              side: "LONG",
+              shares: 4,
+              entry: 250,
+              last: 252,
+              stop: 240,
+              n: 1,
+              risk_usd: 1008,
+              sector: "Technology",
+              reason: "Donchian",
+              rank: 70,
+              breakout: true,
+              green: true,
+              unrealized_pnl_usd: 8,
+              days_held: 2,
+              opened_at: asOf,
+            },
+            {
+              symbol: "ORCL",
+              company_name: "Oracle",
+              side: "LONG",
+              shares: 3,
+              entry: 200,
+              last: 201,
+              stop: 190,
+              n: 1,
+              risk_usd: 603,
+              sector: "Technology",
+              reason: "Donchian",
+              rank: 60,
+              breakout: true,
+              green: true,
+              unrealized_pnl_usd: 3,
+              days_held: 1,
+              opened_at: asOf,
+            },
           ],
           error: null,
         }),
@@ -258,6 +297,9 @@ describe("GET /api/loop", () => {
         prices_daily: () => ({
           data: [
             { symbol: "AAPL", date: asOf, close: 190, adj_close: 190 },
+            { symbol: "IBM", date: asOf, close: 252, adj_close: 252 },
+            { symbol: "NVDA", date: priorAsOf, close: 116, adj_close: 112 },
+            { symbol: "BAD", date: asOf, close: -10, adj_close: 500 },
           ],
           error: null,
         }),
@@ -274,6 +316,17 @@ describe("GET /api/loop", () => {
               size_hint: null,
               reason: "close > donchian",
             },
+            {
+              strategy_id: "donchian_vwap",
+              symbol: "FUTURE",
+              as_of: asOf,
+              known_on: "2099-01-01",
+              side: "BUY",
+              score: 2,
+              stop: null,
+              size_hint: null,
+              reason: "not yet known",
+            },
           ],
           error: null,
         }),
@@ -285,7 +338,7 @@ describe("GET /api/loop", () => {
               equity: 100000,
               deployed_pct: 0.25,
               open_risk_pct: 0.25,
-              names: 1,
+              names: 0,
               posture: 62,
               status: "ok",
               headline: "XS book",
@@ -305,7 +358,7 @@ describe("GET /api/loop", () => {
               shares: 5,
               entry: 100,
               last: 110,
-              stop: null,
+              stop: 95,
               n: 88,
               risk_usd: null,
               sector: "Technology",
@@ -315,6 +368,25 @@ describe("GET /api/loop", () => {
               green: null,
               unrealized_pnl_usd: 50,
               days_held: 3,
+              opened_at: asOf,
+            },
+            {
+              symbol: "BAD",
+              company_name: "Bad Price",
+              side: "LONG",
+              shares: 2,
+              entry: 50,
+              last: 51,
+              stop: 45,
+              n: 70,
+              risk_usd: null,
+              sector: "Technology",
+              reason: "invalid market mark",
+              rank: 50,
+              breakout: null,
+              green: null,
+              unrealized_pnl_usd: 2,
+              days_held: 1,
               opened_at: asOf,
             },
           ],
@@ -329,15 +401,174 @@ describe("GET /api/loop", () => {
 
     expect(res.status).toBe(200);
     expect(body.summary.runId).toBe("loop-1");
-    expect(body.book[0].ticker).toBe("AAPL");
+    expect(body.summary.names).toBe(3);
+    expect(body.book.map((row: { ticker: string }) => row.ticker)).toEqual(
+      expect.arrayContaining(["AAPL", "IBM", "ORCL"])
+    );
+    expect(body.book.find((row: { ticker: string }) => row.ticker === "AAPL").priceStatus).toBe(
+      "fresh"
+    );
+    expect(body.book.find((row: { ticker: string }) => row.ticker === "ORCL")).toMatchObject({
+      priceAsOfDate: null,
+      priceStatus: "unknown",
+    });
     expect(body.strategy.donchianVwap.entryCandidates.map((row: { symbol: string }) => row.symbol)).toContain(
       "MSFT"
     );
+    expect(
+      body.strategy.donchianVwap.entryCandidates.map(
+        (row: { symbol: string }) => row.symbol
+      )
+    ).not.toContain("FUTURE");
     expect(body.xs.summary.runId).toBe("xs-1");
-    expect(body.xs.book[0].ticker).toBe("NVDA");
-    expect(body.xs.book[0].reason).toMatch(/Sector RS 88/);
-    expect(body.xs.book[0].rsPct).toBe(88);
+    expect(body.xs.summary.names).toBe(2);
+    const xsNvda = body.xs.book.find(
+      (row: { ticker: string }) => row.ticker === "NVDA"
+    );
+    expect(xsNvda).toMatchObject({
+      entry: 100,
+      stop: 95,
+      last: 112,
+      unrealizedPnlUsd: 60,
+      priceAsOfDate: priorAsOf,
+      priceStatus: "fresh",
+    });
+    expect(xsNvda.reason).toMatch(/Sector RS 88/);
+    expect(xsNvda.rsPct).toBe(88);
+    expect(
+      body.xs.book.find((row: { ticker: string }) => row.ticker === "BAD")
+    ).toMatchObject({
+      entry: 50,
+      stop: 45,
+      priceAsOfDate: null,
+      priceStatus: "unknown",
+    });
     expect(body.xs.harness.config.rsLookback).toBe(63);
+  });
+
+  it("suppresses stale orders and strategy while marking a stale XS sleeve", async () => {
+    mockCreateServerClient.mockReturnValue(
+      createMockSupabase({
+        paper_loop_runs: () => ({
+          data: [
+            {
+              run_id: "old-loop",
+              asof_date: "2020-01-02",
+              equity: 100000,
+              deployed_pct: 0.1,
+              open_risk_pct: 0.1,
+              names: 0,
+              posture: 50,
+              status: "ok",
+              headline: "old run",
+              harness: null,
+              log: [],
+              computed_at: "2020-01-02T21:00:00Z",
+            },
+          ],
+          error: null,
+        }),
+        paper_book: () => ({ data: [], error: null }),
+        paper_orders: () => ({
+          data: [
+            {
+              id: "old-order",
+              run_id: "old-loop",
+              ticker: "AAPL",
+              action: "BUY",
+              type: "ENTER",
+              shares: 1,
+              limit_price: 100,
+              reason: "old",
+              sector: "Technology",
+              risk_usd: 100,
+              fill_price: null,
+              fill_mode: null,
+              commission_usd: null,
+              slippage_usd: null,
+              cost_usd: null,
+              created_at: "2020-01-02",
+            },
+          ],
+          error: null,
+        }),
+        trading_journal: () => ({ data: [], error: null }),
+        prices_daily: () => ({ data: [{ date: asOf }], error: null }),
+        strategy_signals: () => ({
+          data: [
+            {
+              strategy_id: "donchian_vwap",
+              symbol: "MSFT",
+              as_of: "2020-01-02",
+              known_on: "2020-01-03",
+              side: "BUY",
+              score: 1,
+              stop: null,
+              size_hint: null,
+              reason: "old signal",
+            },
+          ],
+          error: null,
+        }),
+        paper_loop_xs_runs: () => ({
+          data: [
+            {
+              run_id: "old-xs",
+              asof_date: "2020-01-02",
+              equity: 100000,
+              deployed_pct: 0.1,
+              open_risk_pct: 0.1,
+              names: 0,
+              posture: 50,
+              status: "ok",
+              headline: "old xs",
+              harness: null,
+              log: [],
+              computed_at: "2020-01-02T21:00:00Z",
+            },
+          ],
+          error: null,
+        }),
+        paper_book_xs: () => ({
+          data: [
+            {
+              symbol: "NVDA",
+              company_name: "NVIDIA",
+              side: "LONG",
+              shares: 2,
+              entry: 100,
+              last: 110,
+              stop: 95,
+              n: 90,
+              risk_usd: 220,
+              sector: "Technology",
+              reason: "old xs",
+              rank: 90,
+              breakout: null,
+              green: null,
+              unrealized_pnl_usd: 20,
+              days_held: 10,
+              opened_at: "2020-01-02",
+            },
+          ],
+          error: null,
+        }),
+      })
+    );
+
+    const { GET } = await import("../loop/route");
+    const body = await (await GET()).json();
+
+    expect(body.signalsSuppressed).toBe(true);
+    expect(body.orders).toEqual([]);
+    expect(body.strategy.donchianVwap.entryCandidates).toEqual([]);
+    expect(body.strategy.donchianVwap.reason).toMatch(/stale/i);
+    expect(body.xs.summary).toMatchObject({ names: 1, stale: true });
+    expect(body.xs.book[0]).toMatchObject({
+      stop: 95,
+      priceStatus: "unknown",
+      priceAsOfDate: null,
+    });
   });
 
   it("returns 500 when the loop client throws", async () => {

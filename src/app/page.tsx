@@ -566,8 +566,8 @@ export default function Home() {
             ],
           },
           {
-            href: "/trade", title: "TRADE", badge: "MODULE 1",
-            subtitle: "thinkorswim-style MarketWatch + Charts (scan only)", accent: "var(--module-1)", source: "EOD",
+            href: "/chart", title: "CHARTING ENGINE", badge: "MODULE 1",
+            subtitle: "Watchlist, research and paper trades on one chart", accent: "var(--module-1)", source: "EOD",
             metrics: [
               { label: "POSTURE", value: d?.posture ?? "—", color: postureColor },
               { label: "ON LIST", value: d?.breadth ? d.breadth.greens : "—", color: "var(--accent-bull)" },
@@ -627,7 +627,7 @@ export default function Home() {
             ],
           },
           {
-            href: "/orb", title: "OPENING RANGE", badge: "MODULE 7",
+            href: "/chart?module=orb", title: "OPENING RANGE", badge: "MODULE 7",
             subtitle: "Gapper screen + OR breakout", accent: "var(--module-3)", source: "15M OR",
             metrics: [
               { label: "GAPPERS", value: d?.orbGappers ? String(d.orbGappers) : "—", color: "var(--accent-info)" },
@@ -636,7 +636,7 @@ export default function Home() {
             ],
           },
           {
-            href: "/analysis", title: "STOCK ANALYSIS", badge: "MODULE 8",
+            href: "/chart?module=analysis", title: "STOCK ANALYSIS", badge: "MODULE 8",
             subtitle: "Tech + fundamental stack", accent: "var(--module-1)", source: "ANALYZE",
             metrics: [
               { label: "BUY", value: String(d?.analysisBuys ?? 0), color: "var(--accent-bull)" },
@@ -654,7 +654,7 @@ export default function Home() {
             ],
           },
           {
-            href: "/bias", title: "DAILY BIAS", badge: "MODULE 10",
+            href: "/chart?module=bias", title: "DAILY BIAS", badge: "MODULE 10",
             subtitle: "Tape, levels, paper ideas", accent: "var(--module-2)", source: "BIAS",
             metrics: [
               { label: "LONG", value: String(d?.biasLongs ?? 0), color: "var(--accent-bull)" },

@@ -1,0 +1,116 @@
+import { expect, test, type Page } from "@playwright/test";
+import { lastExpectedEodDate } from "../src/lib/freshness";
+
+const date = lastExpectedEodDate();
+const names = ["MSFT", "AAPL"].map((ticker) => ({
+  priceAsOf: date, priceVerified: true,
+  ticker, companyName: ticker === "MSFT" ? "Microsoft" : "Apple", last: 101, vote: "BUY",
+  bias: "LONG", confidence: "HIGH", levels: [{ price: 100, label: "Pivot", kind: "pivot" }],
+  scenarios: [], ideas: [], rsi: 58, compositeScore: ticker === "MSFT" ? 80 : 70,
+}));
+const summary = { asOfDate: date, sessionDate: date, names: 2 };
+
+async function desks(page: Page) {
+  for (const endpoint of ["bias", "analysis"]) {
+    await page.route(`**/api/${endpoint}`, route => route.fulfill({ json: { names, summary, stale: false } }));
+  }
+  await page.route("**/api/orb", route => route.fulfill({ json: {
+    summary, watch: [{ ...names[1], status: "BREAKOUT", orLow: 98, orHigh: 100, entry: 101, stop: 99, takeProfit: 103, gapPct: 5 }],
+    orders: [], stale: false,
+  } }));
+  await page.route("**/api/loop", route => route.fulfill({ json: {
+    summary, stale: false, book: [{ ...names[0], priceAsOfDate: date, side: "LONG", shares: 5, entry: 99, stop: 95, unrealizedPnlUsd: 10 }],
+    orders: [{ id: "a", ticker: "MSFT", action: "BUY", type: "LIMIT", shares: 3, limitPrice: 97 }],
+    strategy: { donchianVwap: { asOf: date, knownOn: date, entryCandidates: [{ symbol: "AAPL", score: 85, reason: "Breakout" }], exitHints: [] } },
+  } }));
+  await page.route("**/api/chart/**", route => route.fulfill({ json: {
+    ticker: new URL(route.request().url()).pathname.split("/").pop(), interval: "1d", source: "prices_daily",
+    basis: new URL(route.request().url()).searchParams.get("basis") ?? "adjusted",
+    candles: ["2024-02-20", date].map(time => ({ time, open: 99, high: 102, low: 98, close: 101 })),
+  } }));
+}
+
+test("module switches preserve selection, request the correct timeframe and flag daily fallback", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", e => errors.push(e.message));
+  await desks(page);
+  await page.goto("/chart?module=analysis");
+  await expect(page.getByText(/selected MSFT/)).toBeVisible();
+  await expect(page.getByText(/Raw daily/)).toBeVisible();
+  await page.getByRole("button", { name: /Select AAPL/ }).click();
+  await expect(page.getByText("selected AAPL", { exact: false })).toBeVisible();
+  const go = async (id: string) => {
+    await page.locator(`aside a[href="/chart?module=${id}"]`).click();
+    await expect(page).toHaveURL(`/chart?module=${id}`);
+    await expect(page.locator(".tv-lightweight-charts")).toBeVisible();
+  };
+  await go("bias");
+  const request = page.waitForRequest("**/api/chart/AAPL?interval=5m");
+  await go("orb");
+  await request;
+  await expect(page.getByText(/showing daily/i)).toBeVisible();
+  await go("loop-positions");
+  await go("loop-orders");
+  await go("loop-signals");
+  await go("analysis");
+  await expect(page.getByText(/selected AAPL/)).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test("mobile list opens the selected chart and hands off to watchlist and Portfolio Studio", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await desks(page);
+  await page.goto("/chart?module=bias");
+  await page.getByRole("button", { name: /Modules/ }).click();
+  await page.getByRole("dialog").getByText("Stock analysis").click();
+  await expect(page.getByRole("heading", { name: "Stock analysis", level: 1 })).toBeVisible();
+  await page.getByRole("button", { name: /Select AAPL/ }).click();
+  await expect(page.locator(".tv-lightweight-charts")).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await page.getByRole("button", { name: "Add to watchlist" }).click();
+  await expect(page.getByRole("button", { name: "On watchlist" })).toBeVisible();
+  await page.getByRole("link", { name: "Portfolio Studio" }).click();
+  await expect(page.locator("#pf-search")).toHaveValue("AAPL");
+  await expect(page.getByRole("button", { name: /AAPL.*Already held/ })).toBeDisabled();
+});
+
+test("a bad response clears the chart and offers a retry", async ({ page }) => {
+  await desks(page);
+  await page.route("**/api/chart/AAPL*", route => route.fulfill({ json: { ticker: "MSFT", candles: [] } }));
+  await page.goto("/chart?module=analysis");
+  await expect(page.locator(".tv-lightweight-charts")).toBeVisible();
+  await page.getByRole("button", { name: /Select AAPL/ }).click();
+  await expect(page.getByRole("button", { name: "Retry chart" })).toBeVisible();
+  await expect(page.locator(".tv-lightweight-charts")).toHaveCount(0);
+});
+
+test("the full Loop terminal distinguishes exposure from risk", async ({ page }) => {
+  await desks(page);
+  await page.goto("/loop");
+  await expect(page.getByText("DEPLOYED", { exact: true })).toBeVisible();
+  await expect(page.getByText("OPEN RISK", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("NOTIONAL $", { exact: true })).toBeVisible();
+});
+
+test("linked symbols survive redirects without changing the saved watchlist; portfolio requires confirmation", async ({ page }) => {
+  await desks(page);
+  await page.route("**/api/summary*", route => route.fulfill({ json: { asOfDate: date } }));
+  await page.route("**/api/screener*", route => {
+    const symbols = new URL(route.request().url()).searchParams.get("symbols")?.split(",") ?? [];
+    return route.fulfill({ json: symbols.map(symbol => ({ symbol, price: 101, dayPct: 2 })) });
+  });
+  await page.goto("/trade?symbols=AMP,AVGO");
+  await expect(page.getByText("AMP outside Portfolio Studio")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Portfolio Studio" })).toHaveCount(0);
+  for (const label of ["Watchlist", "Trade"]) {
+    await page.locator("aside").getByRole("link", { name: label, exact: true }).click();
+    await expect(page.getByRole("heading", { level: 1, name: label })).toBeVisible();
+    await expect(page.getByText(/Linked symbols · AMP,AVGO/)).toBeVisible();
+  }
+  await page.getByRole("button", { name: "Select AVGO" }).click();
+  expect(await page.evaluate(() => localStorage.getItem("orbis-focus-universe"))).toBeNull();
+  await page.getByRole("link", { name: "Portfolio Studio" }).click();
+  await expect(page.getByRole("slider", { name: "AVGO slider" })).toHaveCount(0);
+  await page.getByRole("button", { name: /AVGO.*Add at 5%/ }).click();
+  await expect(page.getByRole("slider", { name: "AVGO slider" })).toHaveValue("5");
+});

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import {
   TradingChart,
@@ -12,8 +12,13 @@ import {
 } from "@/components/chart/TradingChart";
 import { TosQuoteStrip } from "@/components/desk/TosQuoteStrip";
 import type { ScreenerRow } from "@/components/scoreboard/ScoreboardRow";
+import { useDeskData } from "@/components/charting-engine/useDeskData";
+import { barDate, chartWarning, selectSession, validSeries } from "@/lib/chartIntegrity";
+import { isEodStale, lastExpectedEodDate } from "@/lib/freshness";
 
 type ChartPayload = {
+  basis?: "raw" | "adjusted";
+  ticker?: string;
   candles: Candle[];
   sma20?: (number | null)[];
   swing?: SwingEmaLines;
@@ -32,6 +37,9 @@ type Props = {
   height?: number;
   fill?: boolean;
   levels?: ChartLevel[];
+  referencePrice?: number | null;
+  sessionDate?: string | null;
+  rawDaily?: boolean;
   segments?: ChartSegment[];
   toolbarExtra?: ReactNode;
   /** TOS-style quote + crosshair strip above the chart */
@@ -47,13 +55,24 @@ export function ChartPane({
   height = 480,
   fill = false,
   levels = [],
-  segments = [],
+  referencePrice,
+  sessionDate,
+  rawDaily,
+  segments,
   toolbarExtra,
   quoteRow = null,
   showQuoteStrip = false,
 }: Props) {
-  const [chart, setChart] = useState<ChartPayload | null>(null);
-  const [loading, setLoading] = useState(false);
+  const { data, loading, status, retry } = useDeskData<ChartPayload>(
+    symbol ? `/api/chart/${encodeURIComponent(symbol)}?interval=${interval}${rawDaily ? "&basis=raw" : ""}` : null
+  );
+  const chart = useMemo(() => data && symbol && validSeries(data, symbol)
+    ? selectSession(data, sessionDate) : null, [data, symbol, sessionDate]);
+  const last = chart?.candles[chart.candles.length - 1];
+  const date = useMemo(() => last && barDate(last), [last]);
+  const stale = useMemo(() => date && isEodStale(date), [date]);
+  const prior = useMemo(() => date && date < lastExpectedEodDate(), [date]);
+  const warning = chart && chartWarning(chart, interval, referencePrice, sessionDate);
   const [crosshair, setCrosshair] = useState<CrosshairBar | null>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const [fillHeight, setFillHeight] = useState(520);
@@ -62,30 +81,15 @@ export function ChartPane({
     if (!fill || !bodyRef.current) return;
     const el = bodyRef.current;
     const ro = new ResizeObserver(() => {
-      setFillHeight(Math.max(280, el.clientHeight));
+      setFillHeight(Math.max(120, el.clientHeight));
     });
     ro.observe(el);
-    setFillHeight(Math.max(280, el.clientHeight));
+    setFillHeight(Math.max(120, el.clientHeight));
     return () => ro.disconnect();
-  }, [fill]);
+  }, [fill, symbol]);
 
   useEffect(() => {
-    if (!symbol) {
-      setChart(null);
-      return;
-    }
-    const ac = new AbortController();
-    setLoading(true);
     setCrosshair(null);
-    fetch(`/api/chart/${symbol}?interval=${interval}`, { signal: ac.signal })
-      .then(async (r) => {
-        if (!r.ok) throw new Error("chart");
-        return r.json();
-      })
-      .then((x) => setChart(x))
-      .catch(() => setChart(null))
-      .finally(() => setLoading(false));
-    return () => ac.abort();
   }, [symbol, interval]);
 
   const chartHeight = fill ? fillHeight : (height ?? 480);
@@ -104,22 +108,21 @@ export function ChartPane({
   return (
     <div className="flex flex-col h-full min-h-0">
       <div className="flex flex-wrap items-center gap-2 px-3 py-2 border-b border-[var(--border)] bg-[var(--surface-alt)] shrink-0">
-        <Link href={`/ticker/${symbol}?swing=1`} className="font-terminal font-bold text-[var(--accent-info)] hover:underline">
+        <Link href={`/ticker/${encodeURIComponent(symbol)}?swing=1`} className="font-terminal font-bold text-[var(--accent-info)] hover:underline">
           {symbol}
         </Link>
         {companyName && <span className="text-[10px] text-[var(--text-muted)] truncate max-w-[200px]">{companyName}</span>}
-        <span className="text-[10px] text-[var(--text-muted)]">
-          {chart?.interval ?? interval} · {chart?.source ?? (loading ? "…" : "—")}
-        </span>
+        {last && <strong className="font-terminal text-sm">{last.close.toFixed(2)}</strong>}
         {onIntervalChange && (
           <div className="flex gap-1 ml-2">
             {(["1d", "5m"] as const).map((tf) => (
               <button
                 key={tf}
                 type="button"
-                onClick={() => onIntervalChange(tf)}
-                className={`px-2 py-0.5 text-[10px] font-terminal rounded border ${
-                  interval === tf
+                onClick={() => interval === tf ? retry() : onIntervalChange(tf)}
+                aria-pressed={(chart?.interval ?? interval) === tf}
+                className={`px-2 py-1.5 text-xs font-terminal rounded border ${
+                  (chart?.interval ?? interval) === tf
                     ? "border-[var(--accent-info)] text-[var(--accent-info)] bg-[var(--badge-bg)]"
                     : "border-[var(--border)] text-[var(--text-muted)]"
                 }`}
@@ -136,10 +139,23 @@ export function ChartPane({
           </span>
         )}
       </div>
+      {chart && last && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-[11px] font-terminal text-[var(--text-secondary)]">
+          <span>{chart.interval === "1d" ? (chart.basis === "raw" ? "Raw daily" : "Adjusted daily") : "5m · UTC axis"} · {chart.source} · {date}
+            {typeof last.time === "number" && ` ${new Date(last.time * 1000).toISOString().slice(11, 16)} UTC`}
+          </span>
+          {prior && <span className="text-[var(--accent-warning)]">{stale ? "Stale prices" : "Prior session"}</span>}
+          {!warning && chart.interval === "1d" && referencePrice != null && last.close.toFixed(2) !== referencePrice.toFixed(2) && (
+            <span className="text-[var(--accent-warning)]">Snapshot {referencePrice.toFixed(2)} differs from chart close</span>
+          )}
+          {warning && <span className="text-[var(--accent-warning)]">{warning}</span>}
+          {(warning || stale) && levels.length > 0 && <span>Levels hidden</span>}
+        </div>
+      )}
       {showQuoteStrip && (
         <TosQuoteStrip
           row={quoteRow}
-          crosshair={crosshair}
+          crosshair={crosshair ?? last ?? null}
           interval={chart?.interval ?? interval}
         />
       )}
@@ -151,6 +167,11 @@ export function ChartPane({
           >
             Loading chart…
           </div>
+        ) : !chart ? (
+          <div role="status" className="flex h-full min-h-48 flex-col items-center justify-center gap-3 text-sm text-[var(--text-secondary)]">
+            {status === 429 ? "Chart request limit reached. Wait a minute." : `No reliable ${interval} chart for ${symbol}.`}
+            <button type="button" onClick={retry} className="chip-link">Retry chart</button>
+          </div>
         ) : (
           <TradingChart
             candles={chart?.candles ?? []}
@@ -159,7 +180,7 @@ export function ChartPane({
             vwapSession={chart?.interval === "5m" ? chart?.vwapSession : undefined}
             vwapAnchored={chart?.interval === "5m" ? chart?.vwapAnchored : undefined}
             segments={segments}
-            levels={levels}
+            levels={warning || stale ? [] : levels}
             height={chartHeight}
             onCrosshairBar={showQuoteStrip ? setCrosshair : undefined}
           />

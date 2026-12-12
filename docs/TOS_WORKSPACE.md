@@ -1,6 +1,6 @@
 # thinkorswim-style trade workspace
 
-Iskrel Equity does not replicate thinkorswim order entry, options chains, or multi-monitor layouts. The **`/trade`** route mirrors the **MarketWatch + Charts** workflow:
+Iskrel Equity does not replicate thinkorswim order entry, options chains, or multi-monitor layouts. `/trade` opens the Trade module of the [Charting Engine](CHARTING_ENGINE.md) at `/chart?module=screener-tos`:
 
 | TOS concept | Iskrel route | Notes |
 |-------------|-------------|--------|
@@ -10,6 +10,6 @@ Iskrel Equity does not replicate thinkorswim order entry, options chains, or mul
 | Flex grid | LAYOUT → **FLEX** | Split list + chart; LIST / CHARTS full pane |
 | Keyboard | ↑↓ symbol, **D** daily, **5** 5m | Disabled while typing in inputs |
 
-**`/screener`** keeps the TC2000-style labels (SPLIT / CHART) without the quote strip or keyboard shortcuts.
+`/screener` opens Watchlist with the SPLIT / CHART labels and no quote strip. Both redirects preserve a linked `symbols` basket.
 
-Implementation: `WatchlistChartsWorkspace` (`variant="tos" | "tc2000"`), `ChartPane` + `TradingChart.onCrosshairBar`, `useWatchlistKeyboard`.
+Implementation: `ScreenerSource`, `Workspace`, `ChartPane` + `TradingChart.onCrosshairBar`, `useWatchlistKeyboard`.

@@ -1,4 +1,12 @@
-from pipeline.utils.price_series import effective_close, finalize_price_row, ohlcv_frame
+from pipeline.utils.price_series import effective_close, finalize_price_row, ohlcv_frame, has_adjustment_break
+
+
+def test_raw_research_excludes_split_discontinuities_not_ordinary_moves():
+    assert has_adjustment_break([100, 50], [50, 50])
+    assert has_adjustment_break([50, 100], [100, 100])
+    assert not has_adjustment_break([100, 50], [100, 50])
+    assert not has_adjustment_break([100, 99], [99, 99])
+    assert not has_adjustment_break([100, 99], [None, None])
 
 
 def test_effective_close_prefers_adj():

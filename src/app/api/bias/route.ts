@@ -2,7 +2,8 @@ import { NextResponse } from "next/server";
 import { createServerClient } from "@/lib/supabase/server";
 import { fetchAll } from "@/lib/supabase/paginate";
 import { evaluateFreshness } from "@/lib/freshness";
-import { gateSide, staleHeadline } from "@/lib/signalGate";
+import { verifyResearchPrices } from "@/lib/researchPriceCheck";
+import { staleHeadline } from "@/lib/signalGate";
 import { isResearchDeskEligible } from "@/lib/equityUniverseFilter";
 
 export const dynamic = "force-dynamic";
@@ -100,24 +101,57 @@ export async function GET() {
       });
     const fresh = evaluateFreshness(latest.asof_date);
     const suppress = fresh.signalsSuppressed;
-    const gatedNames = suppress
-      ? names.map((n) => ({
-          ...n,
-          bias: gateSide(n.bias, true) ?? "NEUTRAL",
-          ideas: [],
-        }))
-      : names;
+    const priceChecks = await verifyResearchPrices(
+      sb,
+      names.map((name) => ({ symbol: name.ticker, last: name.last, rounding: "daily-bias" })),
+      { runAsOfDate: latest.asof_date },
+    );
+    const checkedNames = names.map((name) => ({
+      ...name,
+      ...(priceChecks.get(name.ticker) ?? { priceAsOf: null, priceVerified: false }),
+    }));
+    const gatedNames = checkedNames.map((name) => {
+      if (!suppress && name.priceVerified) return name;
+      return {
+        ...name,
+        bias: null,
+        confidence: null,
+        vote: null,
+        buyCount: null,
+        sellCount: null,
+        levels: [],
+        ideas: [],
+        scenarios: [],
+        rationale: null,
+      };
+    });
+    const verifiedNames = suppress ? [] : checkedNames.filter((name) => name.priceVerified);
+    const longs = verifiedNames.filter((name) => name.bias === "LONG").length;
+    const shorts = verifiedNames.filter((name) => name.bias === "SHORT").length;
+    const verifiedCount = verifiedNames.length;
+    const aggregateChanged =
+      verifiedCount !== names.length ||
+      latest.names !== names.length ||
+      latest.longs !== longs ||
+      latest.shorts !== shorts;
+    const headline = suppress
+      ? staleHeadline(latest.headline, true)
+      : verifiedCount !== names.length
+        ? `${latest.asof_date} snapshot · ${verifiedCount}/${names.length} raw closes verified · unverified signals suppressed`
+        : aggregateChanged
+          ? `${latest.asof_date} snapshot · ${verifiedCount} raw closes verified · aggregates recomputed`
+          : latest.headline;
     return NextResponse.json({
       summary: {
-        names: latest.names,
-        longs: suppress ? 0 : latest.longs,
-        shorts: suppress ? 0 : latest.shorts,
+        names: names.length,
+        longs,
+        shorts,
         asOfDate: latest.asof_date,
         runId: latest.run_id,
         lastRunAt: latest.computed_at,
       },
       names: gatedNames,
-      headline: staleHeadline(latest.headline, suppress),
+      headline,
       stale: fresh.stale,
       signalsSuppressed: suppress,
     });

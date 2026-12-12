@@ -35,6 +35,7 @@ from pipeline.compute.tech_signals import (
     signal_moving_averages_long_term,
 )
 from pipeline.universe_filters import research_desk_symbols
+from pipeline.utils.price_series import has_adjustment_break
 from pipeline.utils.supabase import fetch_all
 
 load_dotenv()
@@ -155,7 +156,7 @@ def run() -> dict:
     eligible = research_desk_symbols(uni)
     names = {r["symbol"]: r.get("company_name") or "" for r in uni if r.get("symbol") in eligible}
     prices = fetch_all(
-        sb, "prices_daily", "symbol, date, close, volume",
+        sb, "prices_daily", "symbol, date, close, adj_close, volume",
         order=("date", False),
     )
     by_sym: dict[str, list] = defaultdict(list)
@@ -179,6 +180,9 @@ def run() -> dict:
             continue
         pts = sorted(pts, key=lambda r: r["date"])
         close = np.array([float(p["close"]) for p in pts], dtype=float)
+        if has_adjustment_break(close, [p.get("adj_close") for p in pts]):
+            logger.warning("Omitting %s from raw stock analysis: adjustment break", sym)
+            continue
         vol = np.array([float(p["volume"] or 0) for p in pts], dtype=float)
         result = analyze_series(close, vol)
         if not result:

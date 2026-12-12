@@ -26,6 +26,7 @@ from dotenv import load_dotenv
 from supabase import create_client
 
 from pipeline.compute.tech_signals import MACD, RSI
+from pipeline.utils.price_series import has_adjustment_break
 from pipeline.utils.supabase import fetch_all
 
 load_dotenv()
@@ -319,7 +320,7 @@ def run() -> dict:
     names = {r["symbol"]: r.get("company_name") or "" for r in uni if r.get("symbol") in eligible}
     analysis = {r["symbol"]: r for r in fetch_all(sb, "analysis_names", "*") if r.get("symbol")}
     orb = {r["symbol"]: r for r in fetch_all(sb, "orb_watch", "symbol, or_high, or_low") if r.get("symbol")}
-    prices = fetch_all(sb, "prices_daily", "symbol, date, open, high, low, close", order=("date", False))
+    prices = fetch_all(sb, "prices_daily", "symbol, date, open, high, low, close, adj_close", order=("date", False))
     by_sym: dict[str, list[tuple]] = defaultdict(list)
     for p in prices:
         if not p.get("symbol") or p.get("close") is None:
@@ -330,6 +331,7 @@ def run() -> dict:
             float(p.get("high") or p["close"]),
             float(p.get("low") or p["close"]),
             float(p["close"]),
+            p.get("adj_close"),
         ))
 
     rows = []
@@ -340,6 +342,9 @@ def run() -> dict:
         if len(pts) < MIN_BARS:
             continue
         close = np.array([x[4] for x in pts], dtype=float)
+        if has_adjustment_break(close, [x[5] for x in pts]):
+            logger.warning("Omitting %s from raw daily bias: adjustment break", sym)
+            continue
         high = np.array([x[2] for x in pts], dtype=float)
         low = np.array([x[3] for x in pts], dtype=float)
         an = analysis.get(sym) or {}

@@ -1,9 +1,29 @@
 """Adjusted close contract for ``prices_daily`` (Phase 1)."""
 from __future__ import annotations
 
-from typing import Any, Mapping
+from math import isfinite
+from typing import Any, Mapping, Sequence
 
 import pandas as pd
+
+
+def has_adjustment_break(closes: Sequence, adjusted: Sequence) -> bool:
+    """Flag large adjustment-factor jumps in the raw research chart window.
+
+    Do not treat a large *return* as a split. A discontinuity in adjusted/raw
+    is the evidence; an ordinary dividend or price move is not enough.
+    """
+    previous = None
+    for raw, adj in zip(closes[-400:], adjusted[-400:]):
+        if raw is None or adj is None or float(raw) <= 0:
+            continue
+        factor = float(adj) / float(raw)
+        if not isfinite(factor) or factor <= 0:
+            continue
+        if previous and max(factor, previous) / min(factor, previous) >= 1.2:
+            return True
+        previous = factor
+    return False
 
 
 def effective_close(row: Mapping[str, Any]) -> float | None:

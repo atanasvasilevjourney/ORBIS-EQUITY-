@@ -5,7 +5,7 @@ const PAGES = ["/", "/trade", "/screener", "/loop", "/fundamentals", "/health", 
 /** Linked from fundamentals module or MORE menu, not all in the top pill row. */
 const EXTRA_SMOKE_PAGES = ["/fundamentals/screener", "/triangle", "/ema200"];
 /** Primary nav pills (desktop); traversed in order in the nav walk test. */
-const PRIMARY_NAV_PAGES = ["/trade", "/screener", "/loop", "/fundamentals"];
+const PRIMARY_NAV_PAGES = ["/chart", "/loop", "/fundamentals"];
 
 for (const path of [...PAGES, ...EXTRA_SMOKE_PAGES]) {
   test(`page ${path} loads without error`, async ({ page }) => {

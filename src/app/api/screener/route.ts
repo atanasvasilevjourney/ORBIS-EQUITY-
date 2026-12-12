@@ -9,6 +9,7 @@ import { fetchLatestStrategySignals } from "@/lib/strategySignals";
 import { fetchSessionQuotes } from "@/lib/sessionQuotes";
 import { buildScreenerRow } from "@/lib/screenerEnrich";
 import { isResearchDeskEligible } from "@/lib/equityUniverseFilter";
+import { isEodStale } from "@/lib/freshness";
 
 export const revalidate = 900;
 
@@ -26,12 +27,14 @@ export async function GET(req: NextRequest) {
     const sector = sp.get("sector");
     const minRank = parseInt(sp.get("min_rank") ?? "0", 10);
     const minDay = parseFloat(sp.get("min_day") ?? "0");
-    const limit = Math.min(parseInt(sp.get("limit") ?? "200", 10), 1000);
+    const requestedLimit = parseInt(sp.get("limit") ?? "200", 10);
+    const limit = Math.max(1, Math.min(requestedLimit, 1000));
     const deskSymbols = parseSymbolsQueryParam(sp.get("symbols"));
+    const deskMode = deskSymbols.length > 0;
     const universeParam = sp.get("universe");
 
-    if (Number.isNaN(minRank) || Number.isNaN(minDay)) {
-      return NextResponse.json({ error: "Invalid min_rank or min_day" }, { status: 400 });
+    if (Number.isNaN(minRank) || Number.isNaN(minDay) || Number.isNaN(requestedLimit)) {
+      return NextResponse.json({ error: "Invalid min_rank, min_day, or limit" }, { status: 400 });
     }
 
     const sb = createServerClient();
@@ -112,7 +115,7 @@ export async function GET(req: NextRequest) {
         );
       });
     }
-    if (region && region !== "all") {
+    if (!deskMode && region && region !== "all") {
       const countries = REGION_COUNTRIES[region];
       if (countries) {
         filteredUniverse = filteredUniverse.filter((u) => countries.includes(u.country ?? ""));
@@ -134,13 +137,13 @@ export async function GET(req: NextRequest) {
       );
     }
     const allowedSymbols = new Set(filteredUniverse.map((u) => u.symbol));
-    const deskMode = deskSymbols.length > 0;
-
     const watchBatch = deskMode
       ? { asOf: null, knownOn: null, signals: [] }
       : await fetchLatestStrategySignals(sb, "watchlist_momentum");
     let strategyBuySymbols: string[] = [];
-    if (watchBatch.signals.length > 0 && !deskMode && direction !== "bear") {
+    const strategyDirection = direction === "bull" || direction === "hot";
+    const strategyIsFresh = watchBatch.asOf != null && !isEodStale(watchBatch.asOf);
+    if (watchBatch.signals.length > 0 && !deskMode && strategyDirection && strategyIsFresh) {
       strategyBuySymbols = watchBatch.signals
         .filter((s) => {
           if (s.side !== "BUY" || s.score < minRank) return false;
@@ -160,9 +163,7 @@ export async function GET(req: NextRequest) {
         return query;
       }
       query = query.gte("quality_rank", minRank);
-      if (minDay > 0) query = query.gte("z_mom", minDay);
       if (direction === "bull") query = query.eq("state", 1);
-      else if (direction === "bear") query = query.eq("state", -1);
       else if (direction === "hot") query = query.eq("entry_timing", "hot");
       return query;
     };
@@ -198,7 +199,7 @@ export async function GET(req: NextRequest) {
       }));
     }
 
-    const filteredRadar = allRadar.filter((r) => allowedSymbols.has(r.symbol)).slice(0, limit);
+    const filteredRadar = allRadar.filter((r) => allowedSymbols.has(r.symbol));
     const quoteSymbols = Array.from(new Set(filteredRadar.map((r) => r.symbol)));
     const quotes = await fetchSessionQuotes(sb, quoteSymbols, undefined, {
       fillMissing: true,
@@ -219,19 +220,35 @@ export async function GET(req: NextRequest) {
       })
       .filter(Boolean);
 
+    if (!deskMode) {
+      rows = rows
+        .filter((row) => {
+          if (!row) return false;
+          if (minDay > 0 && (row.dayPct == null || row.dayPct < minDay)) return false;
+          if (direction === "bear" && (row.dayPct == null || row.dayPct >= 0)) return false;
+          return true;
+        })
+        .sort(
+          (a, b) =>
+            (b?.rank ?? Number.NEGATIVE_INFINITY) - (a?.rank ?? Number.NEGATIVE_INFINITY) ||
+            (a?.symbol ?? "").localeCompare(b?.symbol ?? "")
+        )
+        .slice(0, limit);
+    }
+
     if (deskMode) {
       const deskQuotes = await fetchSessionQuotes(sb, deskSymbols);
       const radarBySym = new Map(allRadar.map((r) => [r.symbol, r]));
       const emptyRadar = {
         symbol: "",
-        state: 0,
-        quality_rank: 0,
-        z_mom: 0,
-        f_ewmac: 0,
-        z_52: 0,
-        breakout_active: false,
-        volume_confirmed: false,
-        convergence_count: 0,
+        state: null,
+        quality_rank: null,
+        z_mom: null,
+        f_ewmac: null,
+        z_52: null,
+        breakout_active: null,
+        volume_confirmed: null,
+        convergence_count: null,
         state_changed_at: null as string | null,
       };
       const merged = deskSymbols.map((sym) => {

@@ -9,8 +9,7 @@ const NAV_PRIMARY = [
   { href: "/", label: "COCKPIT", title: "Market cockpit" },
   { href: "/diagnostics", label: "TREND", title: "Trend diagnostic on macro" },
   { href: "/portfolio", label: "PORTFOLIO", title: "Simple long-term book and Pro quant studio" },
-  { href: "/trade", label: "TRADE", title: "MarketWatch + Charts (thinkorswim-style)" },
-  { href: "/screener", label: "WATCHLIST", title: "Watchlist screener (TC2000 layout)" },
+  { href: "/chart", label: "CHART", title: "Charting Engine · scan, research and paper positions" },
   { href: "/loop", label: "LOOP", title: "Production paper book" },
   { href: "/rotate", label: "ROTATE", title: "Research sleeve" },
   { href: "/quantropy", label: "QUANT", title: "In-sample analytics" },
@@ -19,10 +18,7 @@ const NAV_PRIMARY = [
 
 const NAV_MORE = [
   { href: "/ema200", label: "EMA200", title: "Watchlist only" },
-  { href: "/orb", label: "ORB", title: "Research sleeve" },
   { href: "/skew", label: "SKEW", title: "Research sleeve" },
-  { href: "/analysis", label: "ANALYZE", title: "Research sleeve" },
-  { href: "/bias", label: "BIAS", title: "Research sleeve" },
   { href: "/triangle", label: "TRI", title: "Research sleeve" },
   { href: "/trend-band", label: "BAND", title: "Research — pb_ema band heuristic (not the 200 EMA watchlist)" },
   { href: "/cash", label: "CASH", title: "Research sleeve" },
@@ -80,7 +76,7 @@ export function Nav() {
               EQUITY
             </span>
           </Link>
-          <div className="hidden lg:flex items-center gap-0.5 min-w-0">
+          <div className="hidden xl:flex items-center gap-0.5 min-w-0">
             <div className="flex items-center gap-0.5 overflow-x-auto max-w-[46rem]">
               {NAV_PRIMARY.map((l) => (
                 <Link
@@ -153,7 +149,7 @@ export function Nav() {
           <button
             type="button"
             onClick={() => setMobileOpen(!mobileOpen)}
-            className="lg:hidden text-[var(--text-secondary)] hover:text-[var(--text-primary)] p-1.5 rounded-full border border-[var(--border)]"
+            className="xl:hidden text-[var(--text-secondary)] hover:text-[var(--text-primary)] p-1.5 rounded-full border border-[var(--border)]"
             aria-label="Menu"
           >
             <svg width="18" height="18" viewBox="0 0 20 20" fill="currentColor">
@@ -167,7 +163,7 @@ export function Nav() {
         </div>
       </div>
       {mobileOpen && (
-        <div className="lg:hidden border-t border-[var(--border)] px-3 py-3 space-y-1 bg-[var(--surface-alt)]">
+        <div className="xl:hidden border-t border-[var(--border)] px-3 py-3 space-y-1 bg-[var(--surface-alt)]">
           <form onSubmit={handleSearch} className="flex mb-3">
             <input
               type="text"

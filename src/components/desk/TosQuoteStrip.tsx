@@ -41,10 +41,10 @@ export function TosQuoteStrip({ row, crosshair, interval }: Props) {
   const dayColor =
     day == null ? "var(--text-muted)" : day >= 0 ? "var(--accent-bull)" : "var(--accent-bear)";
 
-  const o = crosshair?.open ?? row.price;
-  const h = crosshair?.high ?? row.price;
-  const l = crosshair?.low ?? row.price;
-  const c = crosshair?.close ?? row.price;
+  const o = crosshair?.open;
+  const h = crosshair?.high;
+  const l = crosshair?.low;
+  const c = crosshair?.close;
   const vol = crosshair?.volume;
 
   return (
@@ -61,7 +61,7 @@ export function TosQuoteStrip({ row, crosshair, interval }: Props) {
       </span>
       <span>
         <span className="text-[var(--text-muted)]">Rel vol </span>
-        {row.relVolume ?? row.fEwmac != null ? (row.relVolume ?? row.fEwmac).toFixed(2) : "—"}×
+        {fmt(row.relVolume ?? row.fEwmac)}×
       </span>
       <span className="hidden md:inline text-[var(--text-muted)]">|</span>
       <span className="hidden md:inline tabular-nums">
