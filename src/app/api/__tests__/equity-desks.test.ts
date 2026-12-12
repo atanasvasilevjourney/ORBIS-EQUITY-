@@ -298,7 +298,7 @@ describe("GET /api/loop", () => {
           data: [
             { symbol: "AAPL", date: asOf, close: 190, adj_close: 190 },
             { symbol: "IBM", date: asOf, close: 252, adj_close: 252 },
-            { symbol: "NVDA", date: priorAsOf, close: 112, adj_close: 999 },
+            { symbol: "NVDA", date: priorAsOf, close: 116, adj_close: 112 },
             { symbol: "BAD", date: asOf, close: -10, adj_close: 500 },
           ],
           error: null,

@@ -11,15 +11,16 @@ describe("loopBookMtm", () => {
     const map = latestCloseBySymbol([
       { symbol: "MSFT", date: "2026-12-09", close: 97 },
       { symbol: "MSFT", date: "2026-12-10", close: 0 },
+      { symbol: "MSFT", date: "2026-12-11", close: 100 },
       { symbol: "MSFT", date: "unknown", close: 123 },
-    ]);
+    ], "2026-12-10");
     expect(map.get("MSFT")).toEqual({ date: "2026-12-09", close: 97 });
   });
   it("picks the newest bar per symbol", () => {
     const map = latestCloseBySymbol([
       { symbol: "AAPL", date: "2026-10-01", close: 100 },
       { symbol: "AAPL", date: "2026-10-10", close: 110 },
-    ]);
+    ], "2026-10-11");
     expect(map.get("AAPL")).toEqual({ close: 110, date: "2026-10-10" });
   });
 

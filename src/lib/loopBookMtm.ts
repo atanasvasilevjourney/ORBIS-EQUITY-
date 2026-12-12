@@ -32,13 +32,14 @@ function parsePx(v: number | string | null | undefined): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
-export function latestCloseBySymbol(bars: PriceBar[]): Map<string, { close: number; date: string }> {
+export function latestCloseBySymbol(bars: PriceBar[], todayIso = nyCalendarDate()): Map<string, { close: number; date: string }> {
   const best = new Map<string, { close: number; date: string }>();
   for (const b of bars) {
+    if (b.close != null && (parsePx(b.close) ?? 0) <= 0) continue;
     const px = parsePx(b.adj_close ?? b.close);
     if (px == null || px <= 0) continue;
     const d = String(b.date).slice(0, 10);
-    if (!isCalendarDate(d)) continue;
+    if (!isCalendarDate(d) || d > todayIso) continue;
     const cur = best.get(b.symbol);
     if (!cur || d > cur.date) {
       best.set(b.symbol, { close: px, date: d });
@@ -59,7 +60,7 @@ export function enrichLoopBookWithPrices(
   bars: PriceBar[],
   todayIso = nyCalendarDate()
 ): { rows: LoopBookEnriched[]; priceAsOfDate: string | null } {
-  const latest = latestCloseBySymbol(bars.filter(bar => bar.date?.slice(0, 10) <= todayIso));
+  const latest = latestCloseBySymbol(bars, todayIso);
   let maxDate: string | null = null;
 
   const rows = book.map((row) => {

@@ -5,6 +5,7 @@ import {
   enrichLoopBookWithPrices,
   loopStrategyGate,
   tradingStaleDays,
+  type PriceBar,
 } from "@/lib/loopBookMtm";
 import { latestPriceAsOf } from "@/lib/liteDeskGate";
 import { sectorExposureFromBook } from "@/lib/loopSectorHarness";
@@ -41,10 +42,15 @@ function priceTruth(
   return { priceStatus: "fresh", priceReason: null };
 }
 
-function positivePrice(value: number | null): number | null {
-  return typeof value === "number" && Number.isFinite(value) && value > 0
-    ? value
-    : null;
+// Both sleeves use adjusted closes, including XS via Python's ohlcv_frame.
+async function marketBars(sb: ReturnType<typeof createServerClient>, tickers: string[]) {
+  if (!tickers.length) return [];
+  const cutoff = new Date();
+  cutoff.setUTCDate(cutoff.getUTCDate() - 30);
+  return fetchAll<PriceBar>(
+    sb, "prices_daily", "symbol, date, close, adj_close",
+    q => q.in("symbol", tickers).gte("date", cutoff.toISOString().slice(0, 10)).order("date", { ascending: false })
+  );
 }
 
 export async function GET() {
@@ -273,38 +279,8 @@ export async function GET() {
       priceStaleDays = priceAsOfDate ? tradingStaleDays(priceAsOfDate) : null;
       freshVerdict = evaluateFreshness(latest.asof_date, priceAsOfDate);
       stale = freshVerdict.stale;
-    } else if (tickers.length > 0) {
-      const cutoff = new Date();
-      cutoff.setUTCDate(cutoff.getUTCDate() - 30);
-      const cutoffIso = cutoff.toISOString().slice(0, 10);
-      const pxRows = await fetchAll<{
-        symbol: string;
-        date: string;
-        close: number | null;
-        adj_close: number | null;
-      }>(
-        sb,
-        "prices_daily",
-        "symbol, date, close, adj_close",
-        (q) => q.in("symbol", tickers).gte("date", cutoffIso).order("date", { ascending: false })
-      );
-      const enriched = enrichLoopBookWithPrices(
-        bookBase.map((r) => ({
-          ticker: r.ticker,
-          shares: r.shares,
-          entry: r.entry,
-          last: r.last,
-          openedAt: r.openedAt,
-          unrealizedPnlUsd: r.unrealizedPnlUsd,
-          daysHeld: r.daysHeld,
-        })),
-        pxRows.map((r) => ({
-          symbol: r.symbol,
-          date: r.date,
-          close: r.close,
-          adj_close: r.adj_close,
-        }))
-      );
+    } else {
+      const enriched = enrichLoopBookWithPrices(bookBase, await marketBars(sb, tickers));
       priceAsOfDate = enriched.priceAsOfDate;
       priceStaleDays = tradingStaleDays(priceAsOfDate);
       freshVerdict = evaluateFreshness(latest.asof_date, priceAsOfDate);
@@ -406,25 +382,6 @@ export async function GET() {
            sector, reason, rank, breakout, green, unrealized_pnl_usd, days_held, opened_at`
         );
         const xsTickers = xsBook.map((row) => row.symbol);
-        const xsCutoff = new Date();
-        xsCutoff.setUTCDate(xsCutoff.getUTCDate() - 30);
-        const xsPriceRows =
-          xsTickers.length === 0
-            ? []
-            : await fetchAll<{
-                symbol: string;
-                date: string;
-                close: number | null;
-              }>(
-                sb,
-                "prices_daily",
-                "symbol, date, close",
-                (q) =>
-                  q
-                    .in("symbol", xsTickers)
-                    .gte("date", xsCutoff.toISOString().slice(0, 10))
-                    .order("date", { ascending: false })
-              );
         const xsMarked = enrichLoopBookWithPrices(
           xsBook.map((row) => ({
             ticker: row.symbol,
@@ -435,13 +392,7 @@ export async function GET() {
             unrealizedPnlUsd: row.unrealized_pnl_usd,
             daysHeld: row.days_held,
           })),
-          xsPriceRows.map((row) => ({
-            symbol: row.symbol,
-            date: row.date,
-            close: positivePrice(row.close),
-            // XS producer marks on raw close, not adjusted close.
-            adj_close: null,
-          }))
+          await marketBars(sb, xsTickers)
         );
         const xsMarkByTicker = new Map(
           xsMarked.rows.map((row) => [row.ticker, row])
