@@ -24,7 +24,8 @@ function sma(values: number[], period: number): (number | null)[] {
 }
 
 function clampBar(o: number, h: number, l: number, c: number, vol?: number, time?: string | number): Candle | null {
-  if (![o, h, l, c].every(Number.isFinite)) return null;
+  if (![o, h, l, c].every(n => Number.isFinite(n) && n > 0)) return null;
+  if (h < l || (vol != null && (!Number.isFinite(vol) || vol < 0))) return null;
   const high = Math.max(h, o, c);
   const low = Math.min(l, o, c);
   if (low > high) return null;
@@ -50,7 +51,7 @@ async function yahoo5m(ticker: string): Promise<Candle[]> {
     const out: Candle[] = [];
     let lastTs = -1;
     for (let i = 0; i < ts.length; i++) {
-      if (ts[i] <= lastTs) continue;
+      if (!Number.isInteger(ts[i]) || ts[i] <= lastTs) continue;
       const bar = clampBar(
         Number(q.open?.[i]),
         Number(q.high?.[i]),
@@ -148,7 +149,8 @@ export async function GET(
       const fromYahoo = yahoo
         .map((b) => clampBar(b.open, b.high, b.low, b.close, b.volume, b.date))
         .filter((c): c is Candle => c != null);
-      if (fromYahoo.length > candles.length) {
+      if (fromYahoo.length > candles.length &&
+          (!candles.length || fromYahoo[fromYahoo.length - 1].time >= candles[candles.length - 1].time)) {
         candles = fromYahoo;
         source = "yahoo_eod";
       }
