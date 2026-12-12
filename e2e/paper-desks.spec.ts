@@ -28,7 +28,7 @@ for (const path of PAPER_DESKS) {
     expect(response?.status()).toBeLessThan(500);
     const redirect = CHART_REDIRECTS[path];
     if (redirect) await expect(page).toHaveURL(redirect);
-    await expect(page.locator("nav")).toBeVisible();
+    await expect(page.getByRole("navigation").first()).toBeVisible();
     await expect(page.locator("main")).toBeVisible();
     expect(errors).toEqual([]);
   });

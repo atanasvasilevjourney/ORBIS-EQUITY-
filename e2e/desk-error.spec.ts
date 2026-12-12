@@ -24,7 +24,7 @@ test("SKEW / ANALYZE / ORB stay up when APIs return 500 JSON", async ({ page }) 
 
   await page.goto("/chart?module=analysis");
   await expect(page.getByRole("heading", { name: "Stock analysis", level: 1 })).toBeVisible();
-  await expect(page.getByText("No stock analysis snapshot available.")).toBeVisible();
+  await expect(page.getByText("Unable to load this module")).toBeVisible();
   await expect(overlay).toHaveCount(0);
 
   await page.goto("/chart?module=orb");
