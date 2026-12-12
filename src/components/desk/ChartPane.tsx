@@ -13,10 +13,11 @@ import {
 import { TosQuoteStrip } from "@/components/desk/TosQuoteStrip";
 import type { ScreenerRow } from "@/components/scoreboard/ScoreboardRow";
 import { useDeskData } from "@/components/charting-engine/useDeskData";
-import { barDate, chartWarning, validSeries } from "@/lib/chartIntegrity";
-import { isEodStale } from "@/lib/freshness";
+import { barDate, chartWarning, selectSession, validSeries } from "@/lib/chartIntegrity";
+import { isEodStale, lastExpectedEodDate } from "@/lib/freshness";
 
 type ChartPayload = {
+  basis?: "raw" | "adjusted";
   ticker?: string;
   candles: Candle[];
   sma20?: (number | null)[];
@@ -38,6 +39,7 @@ type Props = {
   levels?: ChartLevel[];
   referencePrice?: number | null;
   sessionDate?: string | null;
+  rawDaily?: boolean;
   segments?: ChartSegment[];
   toolbarExtra?: ReactNode;
   /** TOS-style quote + crosshair strip above the chart */
@@ -55,17 +57,21 @@ export function ChartPane({
   levels = [],
   referencePrice,
   sessionDate,
+  rawDaily,
   segments,
   toolbarExtra,
   quoteRow = null,
   showQuoteStrip = false,
 }: Props) {
   const { data, loading, status, retry } = useDeskData<ChartPayload>(
-    symbol ? `/api/chart/${encodeURIComponent(symbol)}?interval=${interval}` : null
+    symbol ? `/api/chart/${encodeURIComponent(symbol)}?interval=${interval}${rawDaily ? "&basis=raw" : ""}` : null
   );
-  const chart = useMemo(() => data && symbol && validSeries(data, symbol) ? data : null, [data, symbol]);
+  const chart = useMemo(() => data && symbol && validSeries(data, symbol)
+    ? selectSession(data, sessionDate) : null, [data, symbol, sessionDate]);
   const last = chart?.candles[chart.candles.length - 1];
-  const stale = useMemo(() => last && isEodStale(barDate(last)), [last]);
+  const date = useMemo(() => last && barDate(last), [last]);
+  const stale = useMemo(() => date && isEodStale(date), [date]);
+  const prior = useMemo(() => date && date < lastExpectedEodDate(), [date]);
   const warning = chart && chartWarning(chart, interval, referencePrice, sessionDate);
   const [crosshair, setCrosshair] = useState<CrosshairBar | null>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -75,10 +81,10 @@ export function ChartPane({
     if (!fill || !bodyRef.current) return;
     const el = bodyRef.current;
     const ro = new ResizeObserver(() => {
-      setFillHeight(Math.max(280, el.clientHeight));
+      setFillHeight(Math.max(120, el.clientHeight));
     });
     ro.observe(el);
-    setFillHeight(Math.max(280, el.clientHeight));
+    setFillHeight(Math.max(120, el.clientHeight));
     return () => ro.disconnect();
   }, [fill, symbol]);
 
@@ -135,10 +141,10 @@ export function ChartPane({
       </div>
       {chart && last && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-[11px] font-terminal text-[var(--text-secondary)]">
-          <span>{chart.interval === "1d" ? "Adjusted daily" : "5m · UTC axis"} · {chart.source} · {barDate(last)}
+          <span>{chart.interval === "1d" ? (chart.basis === "raw" ? "Raw daily" : "Adjusted daily") : "5m · UTC axis"} · {chart.source} · {date}
             {typeof last.time === "number" && ` ${new Date(last.time * 1000).toISOString().slice(11, 16)} UTC`}
           </span>
-          {stale && <span className="text-[var(--accent-warning)]">Stale prices</span>}
+          {prior && <span className="text-[var(--accent-warning)]">{stale ? "Stale prices" : "Prior session"}</span>}
           {!warning && chart.interval === "1d" && referencePrice != null && last.close.toFixed(2) !== referencePrice.toFixed(2) && (
             <span className="text-[var(--accent-warning)]">Snapshot {referencePrice.toFixed(2)} differs from chart close</span>
           )}

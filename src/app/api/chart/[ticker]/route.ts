@@ -83,6 +83,7 @@ export async function GET(
     return NextResponse.json({ error: "Rate limit exceeded" }, { status: 429 });
   }
   const requested = req.nextUrl.searchParams.get("interval") === "5m" ? "5m" : "1d";
+  const raw = req.nextUrl.searchParams.get("basis") === "raw";
 
   try {
     if (requested === "5m") {
@@ -129,7 +130,7 @@ export async function GET(
             low: Number(r.low ?? r.close),
             close,
           },
-          r.adj_close == null ? close : Number(r.adj_close)
+          raw || r.adj_close == null ? close : Number(r.adj_close)
         );
         return clampBar(
           scaled.open,
@@ -143,8 +144,9 @@ export async function GET(
       .filter((c): c is Candle => c != null)
       .reverse();
     let source = "prices_daily";
-    // Short stored history reseeds EMA200. Prefer a long adjusted Yahoo series.
-    if (candles.length < 1200) {
+    // Analysis and bias are computed on raw prices_daily bars. Never splice
+    // adjusted history into those series or silently change their price basis.
+    if (!raw && candles.length < 1200) {
       const yahoo = await fetchYahooDaily(ticker, "10y");
       const fromYahoo = yahoo
         .map((b) => clampBar(b.open, b.high, b.low, b.close, b.volume, b.date))
@@ -162,6 +164,7 @@ export async function GET(
       ticker,
       interval: "1d",
       source,
+      basis: raw ? "raw" : "adjusted",
       delayed: source === "yahoo_eod",
       candles: view,
       sma20: sma(closes, 20),

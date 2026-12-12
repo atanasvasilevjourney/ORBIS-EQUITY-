@@ -8,7 +8,8 @@ import { DeskSplitLayout, type DeskLayoutMode } from "@/components/desk/DeskSpli
 import { useFocusUniverse } from "@/hooks/useFocusUniverse";
 import { useWatchlistKeyboard } from "@/hooks/useWatchlistKeyboard";
 import { FOCUS_SYMBOL_LIMIT } from "@/lib/focusUniverse";
-import { isEodStale } from "@/lib/freshness";
+import { isEodStale, lastExpectedEodDate } from "@/lib/freshness";
+import { assetBySymbol } from "@/lib/portfolio/universe";
 import { getModule } from "./modules";
 import type { EngineRow } from "./types";
 
@@ -33,16 +34,18 @@ function Actions({ symbol }: { symbol: string }) {
   const full = symbols.length >= FOCUS_SYMBOL_LIMIT;
   const canSave = /^[A-Z][A-Z0-9.-]{0,9}$/.test(symbol);
   return (
-    <div className="flex items-center flex-wrap gap-x-4 gap-y-2 px-3 py-2 text-xs text-[var(--text-secondary)] border-t border-[var(--border)]">
+    <div className="flex items-center flex-wrap gap-x-4 px-3 py-1 text-xs text-[var(--text-secondary)] border-t border-[var(--border)]">
       <button type="button" disabled={saved || full || !canSave}
         onClick={() => {
           try { addSymbol(symbol); } catch { setFailed(true); }
         }}
-        className="text-[var(--accent-info)] font-semibold py-1.5 hover:underline disabled:no-underline">
+        className="text-[var(--accent-info)] font-semibold min-h-10 hover:underline disabled:no-underline">
         {saved ? "On watchlist" : full ? "Watchlist full" : !canSave ? "Unsupported symbol" : failed ? "Unable to save" : "Add to watchlist"}
       </button>
-      <Link href={`/portfolio?symbol=${encodeURIComponent(symbol)}`} className="hover:underline py-1.5">Portfolio Studio</Link>
-      <Link href="/loop" className="hover:underline py-1.5">Loop terminal</Link>
+      {assetBySymbol(symbol)
+        ? <Link href={`/portfolio?symbol=${encodeURIComponent(symbol)}`} className="hover:underline py-3">Portfolio Studio</Link>
+        : <span>{symbol} outside Portfolio Studio</span>}
+      <Link href="/loop" className="hover:underline py-3">Loop terminal</Link>
     </div>
   );
 }
@@ -55,7 +58,7 @@ function SymbolList({ rows, selected, select }: { rows: EngineRow[]; selected: s
   return rows.map(row => (
     <button key={row.id} type="button" onClick={() => select(row.id)} aria-pressed={selected === row.id}
       ref={selected === row.id ? active : undefined}
-      aria-label={`Select ${row.symbol} · ${row.id}`}
+      aria-label={`Select ${row.symbol}`}
       className="block w-full text-left px-3 py-2.5 border-b border-[var(--border)] hover:bg-[var(--badge-bg)] aria-pressed:bg-[color-mix(in_srgb,var(--accent-info)_10%,transparent)] aria-pressed:shadow-[inset_3px_0_var(--accent-info)]">
       <span className="flex items-center justify-between gap-2 text-sm font-terminal">
         <strong>{row.symbol}</strong>{row.primary}
@@ -75,6 +78,7 @@ export function Workspace<R extends EngineRow>({
   const [interval, setInterval] = useState<"1d" | "5m">(id === "orb" ? "5m" : "1d");
   const [mode, setMode] = useState<DeskLayoutMode>("split");
   const [compact, setCompact] = useState(false);
+  const layout = useRef<HTMLDivElement>(null);
   useEffect(() => {
     try { setChosen(sessionStorage.getItem(key)); } catch { /* storage is optional */ }
     const mq = matchMedia("(max-width: 1023px)");
@@ -86,6 +90,10 @@ export function Workspace<R extends EngineRow>({
     mq.addEventListener("change", sync);
     return () => mq.removeEventListener("change", sync);
   }, [key]);
+
+  useEffect(() => {
+    if (compact && mode === "chart") layout.current?.scrollIntoView({ block: "start" });
+  }, [compact, mode]);
 
   const selected = rows.find(row => row.id === chosen) ?? rows[0];
   const select = (rowId: string) => {
@@ -107,6 +115,7 @@ export function Workspace<R extends EngineRow>({
           <span>{rows.length} results{selected && ` · selected ${selected.symbol}`}</span>
           <span className={outdated ? "text-[var(--accent-warning)]" : ""}>
             {asOf ? `${outdated ? "Stale · " : ""}Snapshot ${asOf}` : "Snapshot date unavailable"}
+            {!outdated && asOf && asOf < lastExpectedEodDate() && " · prior session"}
             {outdated && !!selected?.levels?.length && " · levels hidden"}
           </span>
         </>}
@@ -120,6 +129,7 @@ export function Workspace<R extends EngineRow>({
         </div>
       ) : (
         <>
+          <div ref={layout} className="scroll-mt-16">
           <DeskSplitLayout
             mode={mode} compact={compact} onModeChange={next => setMode(compact && next === "split" ? "list" : next)}
             listTitle={listTitle} chartTitle={interval === "5m" ? "CHART · INTRADAY" : "CHART · EMA RIBBON"}
@@ -134,7 +144,8 @@ export function Workspace<R extends EngineRow>({
                     symbol={selected.symbol} companyName={selected.companyName} fill
                     interval={interval} onIntervalChange={setInterval} showQuoteStrip={tos}
                     levels={outdated ? [] : selected.levels} quoteRow={selected.quote}
-                    referencePrice={selected.referencePrice ?? selected.quote?.price}
+                    rawDaily={id === "bias" || id === "analysis"}
+                    referencePrice={id === "loop-orders" ? undefined : selected.referencePrice ?? selected.quote?.price}
                     sessionDate={id === "orb" ? selected.sessionDate : undefined}
                   />
                 </div>
@@ -142,6 +153,7 @@ export function Workspace<R extends EngineRow>({
               </div>
             }
           />
+          </div>
           {mode !== "list" && detail?.(selected)}
         </>
       )}

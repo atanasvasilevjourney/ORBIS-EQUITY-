@@ -31,7 +31,8 @@ export function DataHonestyBar() {
       });
   }, []);
 
-  const live = !stale && !suppressed;
+  const behind = pricesAsOf !== "—" && expected !== "—" && pricesAsOf < expected;
+  const live = pricesAsOf !== "—" && !behind && !stale && !suppressed;
 
   return (
     <div
@@ -59,6 +60,7 @@ export function DataHonestyBar() {
       <span className="hidden sm:inline">· expect ≥ {expected}</span>
       <span className="hidden md:inline">· refresh ~19:30 UTC</span>
       <span className="text-[var(--text-muted)]">· delayed data</span>
+      {behind && !stale && <span className="text-[var(--accent-warning)]">Prior session</span>}
       <Link href="/status" className="text-[var(--accent-info)] hover:underline ml-auto sm:ml-0">
         Status
       </Link>

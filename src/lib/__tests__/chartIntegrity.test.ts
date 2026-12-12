@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chartWarning, validSeries } from "@/lib/chartIntegrity";
+import { chartWarning, validSeries, selectSession } from "@/lib/chartIntegrity";
 
 const bar = { time: "2026-12-10", open: 100, high: 102, low: 98, close: 101 };
 const daily = { ticker: "MSFT", interval: "1d", candles: [bar, { ...bar, time: "2026-12-11" }] };
@@ -30,5 +30,19 @@ describe("chart integrity", () => {
     expect(chartWarning(intraday, "5m", 100)).toBeNull();
     expect(chartWarning(intraday, "5m", 90)).toMatch(/price/i);
     expect(chartWarning({ ...intraday, candles: [{ ...bar, close: 108 }] }, "5m", 100)).toMatch(/price/i);
+  });
+
+  it("isolates a prior ORB session without shifting either VWAP series", () => {
+    const series = {
+      ...intraday,
+      candles: [-86400, 0, 86400].flatMap(delta => intraday.candles.map(c => ({ ...c, time: c.time + delta }))),
+      vwapSession: [1, 2, 3, 4, 5, 6], vwapAnchored: [null, 10, 20, 30, 40, 50],
+    };
+    const result = selectSession(series, "2026-12-11");
+    expect(result.candles).toEqual(intraday.candles);
+    expect(result.vwapSession).toEqual([3, 4]);
+    expect(result.vwapAnchored).toEqual([20, 30]);
+    expect(selectSession(series, "2026-12-01")).toBe(series);
+    expect(selectSession(daily, "2026-12-11")).toBe(daily);
   });
 });

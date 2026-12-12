@@ -1,5 +1,5 @@
 import type { Candle } from "@/components/chart/TradingChart";
-import { nySessionDate } from "@/lib/cashSession";
+import { etSessionKey } from "@/lib/vwap";
 
 type Series = { ticker?: string; interval?: string; candles: Candle[] };
 
@@ -22,7 +22,27 @@ export function validSeries(series: Series, symbol: string) {
 }
 
 export function barDate(bar: Candle) {
-  return typeof bar.time === "number" ? nySessionDate(bar.time) : bar.time;
+  return typeof bar.time === "number" ? etSessionKey(bar.time) : bar.time;
+}
+
+/** The latest ORB run may describe an earlier session in the five-day tape.
+ * Keep the VWAP history aligned, including the original weekly anchor. */
+export function selectSession<T extends Series & {
+  vwapSession?: (number | null)[];
+  vwapAnchored?: (number | null)[];
+}>(series: T, sessionDate?: string | null): T {
+  if (!sessionDate || series.interval !== "5m") return series;
+  const start = series.candles.findIndex(c => barDate(c) === sessionDate);
+  if (start === -1) return series;
+  let end = start + 1;
+  while (end < series.candles.length && barDate(series.candles[end]) === sessionDate) end++;
+  if (end - start < 2) return series;
+  return {
+    ...series,
+    candles: series.candles.slice(start, end),
+    vwapSession: series.vwapSession?.slice(start, end),
+    vwapAnchored: series.vwapAnchored?.slice(start, end),
+  };
 }
 
 /** Never draw an intraday bracket on a different session or a daily fallback. */
@@ -31,7 +51,7 @@ export function chartWarning(
 ) {
   if (requested === "5m" && series.interval === "1d") return "5m unavailable · showing daily candles";
   const last = series.candles[series.candles.length - 1];
-  if (sessionDate && (series.interval !== "5m" || barDate(last) !== sessionDate)) {
+  if (sessionDate && (series.interval !== "5m" || barDate(last) !== sessionDate || barDate(series.candles[0]) !== sessionDate)) {
     return "Opening range requires the matching 5m session";
   }
   if (referencePrice != null && referencePrice > 0 && Math.abs(last.close - referencePrice) / referencePrice >= 0.08) {
