@@ -23,6 +23,7 @@ export type BiasScenario = { dir: "up" | "down"; text: string };
 
 export type BiasName = {
   ticker: string;
+  priceAsOf: string | null;
   companyName: string;
   last: number | null;
   bias: string | null;
@@ -44,6 +45,7 @@ export type BiasName = {
 
 export type AnalysisName = {
   ticker: string;
+  priceAsOf: string | null;
   companyName: string;
   last: number | null;
   sma50: number | null;
@@ -116,6 +118,11 @@ function positiveNumber(value: unknown): number | null {
   return parsed != null && parsed > 0 ? parsed : null;
 }
 
+function matchedPriceDate(row: JsonRecord): string | null {
+  const date = text(row.priceAsOf);
+  return row.priceVerified === true && positiveNumber(row.last) && !isSnapshotStale(date) ? date : null;
+}
+
 function signalCode(value: unknown): number | null {
   return value === 1 || value === 2 || value === 3 ? value : null;
 }
@@ -180,6 +187,7 @@ function readBiasName(value: unknown): BiasName | null {
 
   return {
     ticker,
+    priceAsOf: matchedPriceDate(value),
     companyName: text(value.companyName) ?? "",
     last: positiveNumber(value.last),
     bias: text(value.bias)?.toUpperCase() ?? null,
@@ -213,6 +221,7 @@ function readAnalysisName(value: unknown): AnalysisName | null {
 
   return {
     ticker,
+    priceAsOf: matchedPriceDate(value),
     companyName: text(value.companyName) ?? "",
     last: positiveNumber(value.last),
     sma50: positiveNumber(value.sma50),
@@ -324,11 +333,11 @@ export function ideaLevels(name: { levels?: unknown; ideas?: unknown } | null): 
 }
 
 export function buildBiasRows(desk: BiasDesk, side: "LONG" | "ALL"): ResearchRow<BiasName>[] {
-  const sessionDate = desk.summary?.asOfDate ?? null;
-  const suppressed = desk.stale || desk.signalsSuppressed;
+  const gated = desk.stale || desk.signalsSuppressed;
   return desk.names
     .filter((name) => side === "ALL" || name.bias === "LONG")
     .map((name) => {
+      const suppressed = gated || !name.priceAsOf;
       const research = suppressed
         ? {
             ...name,
@@ -348,8 +357,8 @@ export function buildBiasRows(desk: BiasDesk, side: "LONG" | "ALL"): ResearchRow
         companyName: name.companyName || undefined,
         levels: suppressed ? [] : ideaLevels(name),
         referencePrice: name.last,
-        sessionDate,
-        primary: suppressed ? "STALE" : name.bias ?? "—",
+        sessionDate: name.priceAsOf,
+        primary: gated ? "STALE" : !name.priceAsOf ? "UNVERIFIED" : name.bias ?? "—",
         secondary: compact(
           `Snap ${price(name.last)} · RSI ${name.rsi == null ? "—" : name.rsi.toFixed(1)}`,
         ),
@@ -386,12 +395,12 @@ export function buildAnalysisRows(
   sort: AnalysisSort = "composite",
 ): ResearchRow<AnalysisName>[] {
   const query = search.trim().toUpperCase();
-  const sessionDate = desk.summary?.asOfDate ?? null;
-  const suppressed = desk.stale || desk.signalsSuppressed;
+  const gated = desk.stale || desk.signalsSuppressed;
   return [...desk.names]
     .filter((name) => !query || name.ticker.includes(query) || name.companyName.toUpperCase().includes(query))
     .sort(analysisComparator(sort))
     .map((name) => {
+      const suppressed = gated || !name.priceAsOf;
       const research = suppressed
         ? {
             ...name,
@@ -418,8 +427,8 @@ export function buildAnalysisRows(
         symbol: name.ticker,
         companyName: name.companyName || undefined,
         referencePrice: name.last,
-        sessionDate,
-        primary: suppressed ? "STALE" : name.vote ?? "—",
+        sessionDate: name.priceAsOf,
+        primary: gated ? "STALE" : !name.priceAsOf ? "UNVERIFIED" : name.vote ?? "—",
         secondary: compact(
           `C${name.compositeScore == null ? "—" : Math.round(name.compositeScore)} · RSI ${codeLetter(research.rsiCode)} · MACD ${codeLetter(research.macdCode)}`,
         ),

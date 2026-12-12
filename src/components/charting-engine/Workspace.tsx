@@ -121,6 +121,11 @@ export function Workspace<R extends EngineRow>({
         </>}
         {selected?.quote?.priceAsOf && <span>Quote {selected.quote.priceAsOf}</span>}
         {selected?.quote?.quoteStale && <span className="text-[var(--accent-warning)]">Stale quote</span>}
+        {selected && (id === "analysis" || id === "bias") && (
+          <span className={selected.sessionDate === asOf ? "" : "text-[var(--accent-warning)]"}>
+            {selected.sessionDate ? `Matched close ${selected.sessionDate}` : "Price unverified · signals hidden"}
+          </span>
+        )}
         {!loading && <button type="button" onClick={retry} className="ml-auto text-[var(--accent-info)] py-1">{error ? "Retry" : "Refresh"}</button>}
       </div>
       {loading || error || !selected ? (

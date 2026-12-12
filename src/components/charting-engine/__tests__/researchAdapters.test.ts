@@ -23,6 +23,7 @@ const biasPayload = {
   names: [
     {
       ticker: "AAPL",
+      priceAsOf: "2026-12-11", priceVerified: true,
       companyName: "Apple Inc.",
       last: 185.25,
       bias: "LONG",
@@ -48,6 +49,7 @@ const biasPayload = {
     },
     {
       ticker: "TSLA",
+      priceAsOf: "2026-12-11", priceVerified: true,
       companyName: "Tesla",
       last: 410,
       bias: "SHORT",
@@ -62,6 +64,16 @@ const biasPayload = {
 };
 
 describe("research bias adapter", () => {
+  it("suppresses an unmatched name even in a fresh run", () => {
+    const desk = readBiasDesk({
+      ...biasPayload,
+      names: [{ ...biasPayload.names[0], priceVerified: false, priceAsOf: null }],
+    });
+    const [row] = buildBiasRows(desk!, "ALL");
+    expect(row.levels).toEqual([]);
+    expect(row.research.ideas).toEqual([]);
+    expect(row.primary).toBe("UNVERIFIED");
+  });
   it("maps the live API shape and applies the LONG filter", () => {
     const desk = readBiasDesk(biasPayload);
     expect(desk).not.toBeNull();
@@ -154,9 +166,11 @@ describe("research bias adapter", () => {
     const rows = buildBiasRows(desk!, "ALL");
 
     expect(rows[0].referencePrice).toBeNull();
-    expect(rows[0].levels?.map((level) => level.title)).toEqual(["Valid"]);
+    expect(ideaLevels(desk!.names[0]).map(level => level.title)).toEqual(["Valid"]);
+    expect(rows[0].levels).toEqual([]);
     expect(rows[0].research.ideas).toEqual([]);
-    expect(rows[0].research.scenarios).toEqual([{ dir: "down", text: "Break support" }]);
+    expect(desk!.names[0].scenarios).toEqual([{ dir: "down", text: "Break support" }]);
+    expect(rows[0].research.scenarios).toEqual([]);
     expect(rows[0].research.vote).toBeNull();
   });
 });
@@ -169,6 +183,7 @@ describe("research analysis adapter", () => {
     names: [
       {
         ticker: "MSFT",
+        priceAsOf: "2026-12-11", priceVerified: true,
         companyName: "Microsoft Corporation",
         last: 486.12,
         vote: "BUY",
@@ -257,7 +272,7 @@ describe("research analysis adapter", () => {
     const desk = readAnalysisDesk(analysisPayload);
     const rows = buildAnalysisRows(desk!, "NVDA");
 
-    expect(rows[0].primary).toBe("—");
+    expect(rows[0].primary).toBe("UNVERIFIED");
     expect(rows[0].research.vote).toBeNull();
     expect(rows[0].research.lrCode).toBeNull();
     expect(rows[0].referencePrice).toBeNull();
