@@ -13,6 +13,14 @@ function bar(unixSec: number, close: number, vol: number): Candle {
 }
 
 describe("vwap", () => {
+  it("holds a Monday anchor across different bar times and never carries Friday into a zero-volume Monday", () => {
+    const monday = Date.parse("2026-12-07T14:30:00Z") / 1000;
+    const candles = [bar(monday - 3 * 86400, 50, 10), bar(monday, 90, 0), bar(monday + 300, 100, 10), bar(monday + 600, 102, 10)];
+    expect(etWeekAnchorKey(monday)).toBe("2026-12-07");
+    expect(weekAnchoredVwapSeries(candles)).toEqual([50, null, 100, 101]);
+    expect(sessionVwapSeries(candles)[1]).toBeNull();
+  });
+
   it("resets session VWAP on a new ET day", () => {
     // 2024-06-03 10:00 ET and 2024-06-04 10:00 ET (approx; DST-safe via formatter)
     const d1 = Math.floor(Date.parse("2024-06-03T14:00:00Z") / 1000);
