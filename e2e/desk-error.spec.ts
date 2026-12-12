@@ -29,7 +29,7 @@ test("SKEW / ANALYZE / ORB stay up when APIs return 500 JSON", async ({ page }) 
 
   await page.goto("/chart?module=orb");
   await expect(page.getByRole("heading", { name: "Opening range", level: 1 })).toBeVisible();
-  await expect(page.getByText("No ORB session is available.")).toBeVisible();
+  await expect(page.getByText("Unable to load this module")).toBeVisible();
   await expect(overlay).toHaveCount(0);
 
   expect(crashes, crashes.join("\n")).toEqual([]);
