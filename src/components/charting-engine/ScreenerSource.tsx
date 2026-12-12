@@ -195,11 +195,11 @@ export function ScreenerSource({ isTos }: { isTos: boolean }) {
                   <tr key={r.symbol} onClick={() => select(r.symbol)} aria-selected={id === r.symbol}
                     className="cursor-pointer aria-selected:bg-[color-mix(in_srgb,var(--accent-info)_10%,transparent)] aria-selected:shadow-[inset_3px_0_var(--accent-info)]">
                     <td>
-                      <button type="button" aria-label={`Select ${r.symbol}`} className="block text-left font-semibold">{r.symbol}</button>
+                      <button type="button" aria-pressed={id === r.symbol} aria-label={`Select ${r.symbol}`} className="block text-left font-semibold">{r.symbol}</button>
                       <span className="block max-w-[7rem] truncate text-[10px] text-[var(--text-secondary)]">{r.companyName}</span>
                     </td>
                     <td className="text-right text-xs">{r.price?.toFixed(2) ?? "—"}{r.quoteStale && <span className="block text-[10px] text-[var(--accent-warning)]">Stale</span>}</td>
-                    <td className="text-right text-xs" style={{ color: day > 0 ? "var(--accent-bull)" : day < 0 ? "var(--accent-bear)" : undefined }}>
+                    <td className="text-right text-xs" style={{ color: day == null ? undefined : day > 0 ? "var(--accent-bull)" : day < 0 ? "var(--accent-bear)" : undefined }}>
                       {day == null ? "—" : `${day > 0 ? "+" : ""}${day.toFixed(2)}%`}
                     </td>
                   </tr>

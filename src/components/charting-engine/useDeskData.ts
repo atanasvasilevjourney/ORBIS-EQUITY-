@@ -9,6 +9,7 @@ export function useDeskData<T>(url: string | null) {
   const [attempt, setAttempt] = useState(0);
   const [result, setResult] = useState<{ url: string; attempt: number; data: T | null; status: number }>();
   useEffect(() => {
+    setResult(undefined);
     if (!url) return;
     const controller = new AbortController();
     fetchJson<T>(url, undefined, { signal: controller.signal, timeoutMs: 60_000 }).then(res => {

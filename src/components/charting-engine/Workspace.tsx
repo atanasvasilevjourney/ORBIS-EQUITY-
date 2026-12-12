@@ -51,14 +51,9 @@ function Actions({ symbol }: { symbol: string }) {
 }
 
 function SymbolList({ rows, selected, select }: { rows: EngineRow[]; selected: string; select: (id: string) => void }) {
-  const active = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    active.current?.scrollIntoView({ block: "nearest" });
-  }, [selected]);
-  return rows.map(row => (
+  return rows.map((row, index) => (
     <button key={row.id} type="button" onClick={() => select(row.id)} aria-pressed={selected === row.id}
-      ref={selected === row.id ? active : undefined}
-      aria-label={`Select ${row.symbol}`}
+      aria-label={`Select ${row.symbol}, row ${index + 1}`}
       className="block w-full text-left px-3 py-2.5 border-b border-[var(--border)] hover:bg-[var(--badge-bg)] aria-pressed:bg-[color-mix(in_srgb,var(--accent-info)_10%,transparent)] aria-pressed:shadow-[inset_3px_0_var(--accent-info)]">
       <span className="flex items-center justify-between gap-2 text-sm font-terminal">
         <strong>{row.symbol}</strong>{row.primary}
@@ -96,6 +91,11 @@ export function Workspace<R extends EngineRow>({
   }, [compact, mode]);
 
   const selected = rows.find(row => row.id === chosen) ?? rows[0];
+  useEffect(() => {
+    if (mode === "chart" || !chosen) return;
+    layout.current?.querySelector('button[aria-label^="Select "][aria-pressed="true"]')
+      ?.scrollIntoView({ block: "nearest" });
+  }, [selected?.id, chosen, mode]);
   const select = (rowId: string) => {
     setChosen(rowId);
     try { sessionStorage.setItem(key, rowId); } catch { /* storage is optional */ }

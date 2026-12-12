@@ -9,17 +9,17 @@ export type ScreenerRow = {
   companyName: string;
   sector: string;
   country: string;
-  state: 1 | 0 | -1;
-  rank: number;
-  zMom: number;
-  fEwmac: number;
-  z52: number;
-  breakout: boolean;
-  volumeConfirmed: boolean;
-  kamaRegime?: number;
+  state: 1 | 0 | -1 | null;
+  rank: number | null;
+  zMom: number | null;
+  fEwmac: number | null;
+  z52: number | null;
+  breakout: boolean | null;
+  volumeConfirmed: boolean | null;
+  kamaRegime?: number | null;
   adx?: number | null;
   entryTiming?: string | null;
-  convergence: number;
+  convergence: number | null;
   stateChangedAt: string | null;
   dayPct?: number | null;
   relVolume?: number | null;
@@ -62,10 +62,10 @@ export function ScoreboardRow({
   const noRadar = row.hasTrendRadar === false;
   const dayPct = row.dayPct ?? row.zMom;
   const relVol = row.relVolume ?? row.fEwmac;
-  const offHigh = row.pctFromHigh ?? row.z52 * 100;
+  const offHigh = row.pctFromHigh ?? (row.z52 == null ? null : row.z52 * 100);
   const sectorLabel = row.sector || "—";
   const flip = isRecentFlip(row.stateChangedAt);
-  const dayColor = dayPct > 0 ? "var(--accent-bull)" : dayPct < 0 ? "var(--accent-bear)" : "";
+  const dayColor = dayPct == null ? "" : dayPct > 0 ? "var(--accent-bull)" : dayPct < 0 ? "var(--accent-bear)" : "";
 
   return (
     <tr
@@ -92,7 +92,7 @@ export function ScoreboardRow({
               Chart →
             </Link>
           </div>
-        ) : (
+        ) : row.state == null || row.rank == null ? "—" : (
           <BiasChip state={row.state} rank={row.rank} entryTiming={row.entryTiming} />
         )}
       </td>
@@ -102,14 +102,17 @@ export function ScoreboardRow({
       <td className="px-3 py-2.5 text-right font-terminal text-xs" style={{ color: dayColor }}>
         {formatSigned(dayPct, 1, "%")}
       </td>
-      <td className="px-3 py-2.5 text-right font-terminal text-xs" style={{ color: relVol >= 5 ? "var(--accent-bull)" : relVol >= 2 ? "var(--accent-warning)" : "" }}>
+      <td className="px-3 py-2.5 text-right font-terminal text-xs" style={{ color: relVol == null ? "" : relVol >= 5 ? "var(--accent-bull)" : relVol >= 2 ? "var(--accent-warning)" : "" }}>
         {!noRadar && relVol != null ? `${relVol.toFixed(1)}×` : "—"}
       </td>
-      <td className="px-3 py-2.5 text-right font-terminal text-xs" style={{ color: offHigh >= -1 ? "var(--accent-bull)" : "" }}>
+      <td className="px-3 py-2.5 text-right font-terminal text-xs" style={{ color: offHigh != null && offHigh >= -1 ? "var(--accent-bull)" : "" }}>
         {noRadar ? "—" : formatSigned(offHigh, 1, "%")}
       </td>
       <td className="px-3 py-2.5 text-[var(--text-secondary)] text-xs truncate max-w-[9rem]" title={row.sector}>{sectorLabel}</td>
-      <td className="px-3 py-2.5 text-right font-terminal text-xs">{formatPrice(row.price)}</td>
+      <td className="px-3 py-2.5 text-right font-terminal text-xs">
+        {formatPrice(row.price)}
+        {row.quoteStale && <span className="block text-[10px] text-[var(--accent-warning)]">Stale</span>}
+      </td>
       <td className="px-3 py-2.5">
         <div className="flex gap-1">
           {flip && (
