@@ -314,6 +314,9 @@ export function PortfolioStudio() {
 
           <div className="mt-4">
             <label className="pf-kicker" htmlFor="pf-search">Add a stock</label>
+            <p className="my-1 text-xs text-[var(--text-secondary)]">
+              Simulated portfolio · adding a stock scales existing weights proportionally. No orders are placed.
+            </p>
             <input
               id="pf-search"
               value={query}

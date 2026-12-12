@@ -1,6 +1,9 @@
 "use client";
 
 import { useState } from "react";
+import { useSearchParams } from "next/navigation";
+import Link from "next/link";
+import { parseSymbolsQueryParam } from "@/lib/symbolsQuery";
 import { Workspace } from "./Workspace";
 import { useDeskData } from "./useDeskData";
 import { ScoreboardRow, type ScreenerRow } from "@/components/scoreboard/ScoreboardRow";
@@ -107,13 +110,16 @@ function MarketBrief({ data }: { data: Summary }) {
 }
 
 export function ScreenerSource({ isTos }: { isTos: boolean }) {
-  const { isWatchlist, symbolsParam, universeParam } = useFocusUniverse();
+  const focus = useFocusUniverse();
+  const linked = useSearchParams().get("symbols");
+  const isWatchlist = linked !== null || focus.isWatchlist;
+  const symbolsParam = linked !== null ? parseSymbolsQueryParam(linked).join(",") : focus.symbolsParam;
   const [filters, setFilters] = useState<FilterState>({ direction: "all", region: "all", minDay: 0 });
   const params = new URLSearchParams({ limit: "1000" });
   if (isWatchlist) {
     params.set("symbols", symbolsParam);
   } else {
-    if (universeParam) params.set("universe", universeParam);
+    if (focus.universeParam) params.set("universe", focus.universeParam);
     if (filters.direction !== "all") params.set("direction", filters.direction);
     if (filters.region !== "all") params.set("region", filters.region);
     if (filters.minDay) params.set("min_day", String(filters.minDay));
@@ -128,7 +134,12 @@ export function ScreenerSource({ isTos }: { isTos: boolean }) {
 
   const controls = (
     <>
-      <FocusUniverseModuleBanner allowIndexDesk />
+      {linked !== null ? (
+        <p className="text-xs text-[var(--text-secondary)]">
+          Linked symbols · {symbolsParam || "No valid tickers"} ·{" "}
+          <Link href={`/chart?module=${isTos ? "screener-tos" : "screener-tc2000"}`} className="text-[var(--accent-info)]">Return to my universe</Link>
+        </p>
+      ) : <FocusUniverseModuleBanner allowIndexDesk />}
       {summary.data && <MarketBrief data={summary.data} />}
       {!isWatchlist && (
         <div className="flex flex-wrap gap-2 items-center">

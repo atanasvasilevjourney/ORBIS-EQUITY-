@@ -59,6 +59,7 @@ test("mobile list opens the selected chart and hands off to watchlist and Portfo
   await page.goto("/chart?module=bias");
   await page.getByRole("button", { name: /Modules/ }).click();
   await page.getByRole("dialog").getByText("Stock analysis").click();
+  await expect(page.getByRole("heading", { name: "Stock analysis", level: 1 })).toBeVisible();
   await page.getByRole("button", { name: /Select AAPL/ }).click();
   await expect(page.locator(".tv-lightweight-charts")).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
@@ -66,6 +67,7 @@ test("mobile list opens the selected chart and hands off to watchlist and Portfo
   await expect(page.getByRole("button", { name: "On watchlist" })).toBeVisible();
   await page.getByRole("link", { name: "Portfolio Studio" }).click();
   await expect(page.locator("#pf-search")).toHaveValue("AAPL");
+  await expect(page.getByRole("button", { name: /AAPL.*Already held/ })).toBeDisabled();
 });
 
 test("a bad response clears the chart and offers a retry", async ({ page }) => {
@@ -76,4 +78,22 @@ test("a bad response clears the chart and offers a retry", async ({ page }) => {
   await page.getByRole("button", { name: /Select AAPL/ }).click();
   await expect(page.getByRole("button", { name: "Retry chart" })).toBeVisible();
   await expect(page.locator(".tv-lightweight-charts")).toHaveCount(0);
+});
+
+test("linked symbols survive redirects without changing the saved watchlist; portfolio requires confirmation", async ({ page }) => {
+  await desks(page);
+  await page.route("**/api/summary*", route => route.fulfill({ json: { asOfDate: date } }));
+  await page.route("**/api/screener*", route => {
+    const symbols = new URL(route.request().url()).searchParams.get("symbols")?.split(",") ?? [];
+    return route.fulfill({ json: symbols.map(symbol => ({ symbol, price: 101, dayPct: 2 })) });
+  });
+  await page.goto("/trade?symbols=AMP,AVGO");
+  await expect(page.getByText("AMP outside Portfolio Studio")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Portfolio Studio" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Select AVGO" }).click();
+  expect(await page.evaluate(() => localStorage.getItem("orbis-focus-universe"))).toBeNull();
+  await page.getByRole("link", { name: "Portfolio Studio" }).click();
+  await expect(page.getByRole("slider", { name: "AVGO slider" })).toHaveCount(0);
+  await page.getByRole("button", { name: /AVGO.*Add at 5%/ }).click();
+  await expect(page.getByRole("slider", { name: "AVGO slider" })).toHaveValue("5");
 });

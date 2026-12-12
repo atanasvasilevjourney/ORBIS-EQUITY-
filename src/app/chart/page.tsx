@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Fragment, useRef } from "react";
+import { Fragment, useEffect, useRef } from "react";
 import { useSearchParams } from "next/navigation";
 import { getModule, modules, type ModuleId } from "@/components/charting-engine/modules";
 import { ScreenerSource } from "@/components/charting-engine/ScreenerSource";
@@ -27,6 +27,9 @@ function Source({ id }: { id: ModuleId }) {
 export default function ChartPage() {
   const active = getModule(useSearchParams().get("module"));
   const drawer = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    drawer.current?.close();
+  }, [active.id]);
   const links = modules.map(({ id, group, label, icon }, i) => (
     <Fragment key={id}>
       {modules[i - 1]?.group !== group && (
@@ -35,7 +38,7 @@ export default function ChartPage() {
       <Link
         href={`/chart?module=${id}`}
         aria-current={active.id === id ? "page" : undefined}
-        onClick={() => drawer.current?.close()}
+        onClick={() => { if (active.id === id) drawer.current?.close(); }}
         className={`flex items-center gap-3 rounded-lg px-3 py-3 text-sm transition-colors ${
           active.id === id
             ? "bg-[color-mix(in_srgb,var(--accent-info)_12%,transparent)] text-[var(--accent-info)] font-semibold"
