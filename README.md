@@ -10,6 +10,8 @@ Systematic equity research terminal — momentum screener, multi-factor fundamen
 
 ## Modules
 
+Start with the [Charting Engine](docs/CHARTING_ENGINE.md) at `/chart`. Use one price chart across the watchlist, Trade, research, opening range and Loop paper book.
+
 1. **Watchlist Screener** — day change, relative volume, distance from session high (no orders)
 2. **Quant Fundamentals** — cross-sectional factor scores (value, quality, growth, earnings quality, leverage) + Piotroski F-Score
 3. **Health Sector** — Health Care fundamentals + watchlist bias
