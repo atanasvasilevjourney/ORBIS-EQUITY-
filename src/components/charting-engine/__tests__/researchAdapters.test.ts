@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
+  ANALYSIS_FALLBACK,
+  RAW_CLOSES_NOTE,
   buildAnalysisRows,
   buildBiasRows,
   ideaLevels,
   readAnalysisDesk,
   readBiasDesk,
+  researchDeskStatus,
 } from "../researchAdapters";
 
 const biasPayload = {
@@ -67,6 +70,7 @@ describe("research bias adapter", () => {
       referencePrice: 185.25,
       sessionDate: "2026-12-11",
     });
+    expect(rows[0].secondary).toContain("Snap");
     expect(rows[0].secondary.length).toBeLessThanOrEqual(28);
     expect(rows[0].levels).toHaveLength(4);
   });
@@ -207,9 +211,40 @@ describe("research analysis adapter", () => {
       referencePrice: 486.12,
       sessionDate: "2026-12-11",
     });
-    expect(rows[0].secondary).toContain("RSI 58.2");
+    expect(rows[0].secondary).toBe("C82 · RSI — · MACD B");
     expect(rows[0].secondary).not.toContain("$");
     expect(rows[0].secondary.length).toBeLessThanOrEqual(28);
+  });
+
+  it("sorts accessibly by composite, vote, or ticker with deterministic ties", () => {
+    const desk = readAnalysisDesk({
+      ...analysisPayload,
+      names: [
+        { ...analysisPayload.names[0], ticker: "ZZZ", compositeScore: 82.4, vote: "SELL" },
+        { ...analysisPayload.names[0], ticker: "AAA", compositeScore: 82.4, vote: "BUY" },
+        { ...analysisPayload.names[0], ticker: "MMM", compositeScore: 50, vote: "HOLD" },
+        { ...analysisPayload.names[0], ticker: "NONE", compositeScore: null, vote: null },
+      ],
+    })!;
+
+    expect(buildAnalysisRows(desk, "", "composite").map((row) => row.symbol)).toEqual([
+      "AAA",
+      "ZZZ",
+      "MMM",
+      "NONE",
+    ]);
+    expect(buildAnalysisRows(desk, "", "vote").map((row) => row.symbol)).toEqual([
+      "AAA",
+      "MMM",
+      "ZZZ",
+      "NONE",
+    ]);
+    expect(buildAnalysisRows(desk, "", "ticker").map((row) => row.symbol)).toEqual([
+      "AAA",
+      "MMM",
+      "NONE",
+      "ZZZ",
+    ]);
   });
 
   it("does not invent HOLD for an invalid vote or a missing signal code", () => {
@@ -274,5 +309,29 @@ describe("research analysis adapter", () => {
   it("returns no rows for malformed payloads instead of throwing", () => {
     expect(readAnalysisDesk({ names: "not-an-array" })).toBeNull();
     expect(readAnalysisDesk(null)).toBeNull();
+  });
+});
+
+describe("research snapshot status", () => {
+  it("keeps the producer headline and explains suppressed stale observations", () => {
+    const desk = readAnalysisDesk({
+      summary: { asOfDate: "2026-12-11" },
+      stale: true,
+      signalsSuppressed: false,
+      headline: "Snapshot dated 2026-12-11",
+      names: [],
+    })!;
+
+    expect(researchDeskStatus(desk)).toEqual({
+      headline: "Snapshot dated 2026-12-11",
+      suppressed: true,
+      status: "Signals suppressed — stale snapshot.",
+    });
+  });
+
+  it("uses explicit raw-close and outside-universe guidance", () => {
+    expect(RAW_CLOSES_NOTE).toBe("Research uses raw closes.");
+    expect(ANALYSIS_FALLBACK).toContain("Watchlist");
+    expect(ANALYSIS_FALLBACK).toContain("outside the analysis universe");
   });
 });

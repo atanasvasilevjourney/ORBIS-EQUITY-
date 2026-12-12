@@ -2,6 +2,11 @@ import type { ChartLevel } from "@/components/chart/TradingChart";
 
 type JsonRecord = Record<string, unknown>;
 
+export const RAW_CLOSES_NOTE = "Research uses raw closes.";
+export const ANALYSIS_FALLBACK = "Use Watchlist for names outside the analysis universe.";
+
+export type AnalysisSort = "composite" | "vote" | "ticker";
+
 export type BiasIdea = {
   id: number;
   side: string;
@@ -263,6 +268,19 @@ export function readAnalysisDesk(value: unknown): AnalysisDesk | null {
   return readDesk(value, readAnalysisName);
 }
 
+export function researchDeskStatus(desk: Pick<Desk<unknown>, "headline" | "stale" | "signalsSuppressed">) {
+  const suppressed = desk.stale || desk.signalsSuppressed;
+  return {
+    headline: desk.headline,
+    suppressed,
+    status: desk.stale
+      ? "Signals suppressed — stale snapshot."
+      : desk.signalsSuppressed
+        ? "Signals suppressed by source."
+        : "Snapshot observations.",
+  };
+}
+
 export function ideaLevels(name: { levels?: unknown; ideas?: unknown } | null): ChartLevel[] {
   if (!name) return [];
   const levels = Array.isArray(name.levels) ? name.levels : [];
@@ -331,19 +349,46 @@ export function buildBiasRows(desk: BiasDesk, side: "LONG" | "ALL"): ResearchRow
         sessionDate,
         primary: suppressed ? "STALE" : name.bias ?? "—",
         secondary: compact(
-          `${price(name.last)} · RSI ${name.rsi == null ? "—" : name.rsi.toFixed(1)} · ${research.ideas.length} idea${research.ideas.length === 1 ? "" : "s"}`,
+          `Snap ${price(name.last)} · RSI ${name.rsi == null ? "—" : name.rsi.toFixed(1)}`,
         ),
         research,
       };
     });
 }
 
-export function buildAnalysisRows(desk: AnalysisDesk, search: string): ResearchRow<AnalysisName>[] {
+function codeLetter(code: number | null): string {
+  return code === 2 ? "B" : code === 1 ? "S" : code === 3 ? "H" : "—";
+}
+
+function analysisComparator(sort: AnalysisSort) {
+  return (a: AnalysisName, b: AnalysisName) => {
+    if (sort === "composite") {
+      if (a.compositeScore == null && b.compositeScore != null) return 1;
+      if (a.compositeScore != null && b.compositeScore == null) return -1;
+      const scoreDelta = (b.compositeScore ?? 0) - (a.compositeScore ?? 0);
+      if (scoreDelta) return scoreDelta;
+    }
+    if (sort === "vote") {
+      const rank = (value: string | null) =>
+        value === "BUY" ? 0 : value === "HOLD" ? 1 : value === "SELL" ? 2 : 3;
+      const voteDelta = rank(a.vote) - rank(b.vote);
+      if (voteDelta) return voteDelta;
+    }
+    return a.ticker.localeCompare(b.ticker);
+  };
+}
+
+export function buildAnalysisRows(
+  desk: AnalysisDesk,
+  search: string,
+  sort: AnalysisSort = "composite",
+): ResearchRow<AnalysisName>[] {
   const query = search.trim().toUpperCase();
   const sessionDate = desk.summary?.asOfDate ?? null;
   const suppressed = desk.stale || desk.signalsSuppressed;
-  return desk.names
+  return [...desk.names]
     .filter((name) => !query || name.ticker.includes(query) || name.companyName.toUpperCase().includes(query))
+    .sort(analysisComparator(sort))
     .map((name) => {
       const research = suppressed
         ? {
@@ -373,7 +418,9 @@ export function buildAnalysisRows(desk: AnalysisDesk, search: string): ResearchR
         referencePrice: name.last,
         sessionDate,
         primary: suppressed ? "STALE" : name.vote ?? "—",
-        secondary: compact(`${price(name.last)} · RSI ${name.rsi == null ? "—" : name.rsi.toFixed(1)}`),
+        secondary: compact(
+          `C${name.compositeScore == null ? "—" : Math.round(name.compositeScore)} · RSI ${codeLetter(research.rsiCode)} · MACD ${codeLetter(research.macdCode)}`,
+        ),
         research,
       };
     });
