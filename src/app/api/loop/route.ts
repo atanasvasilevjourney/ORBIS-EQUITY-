@@ -41,6 +41,12 @@ function priceTruth(
   return { priceStatus: "fresh", priceReason: null };
 }
 
+function positivePrice(value: number | null): number | null {
+  return typeof value === "number" && Number.isFinite(value) && value > 0
+    ? value
+    : null;
+}
+
 export async function GET() {
   try {
     const sb = createServerClient();
@@ -330,8 +336,11 @@ export async function GET() {
     );
     const strategySuppressed =
       freshVerdict.signalsSuppressed || strategyGate.suppressed;
+    const availableSignals = donchianBatch.signals.filter(
+      (signal) => !loopStrategyGate(signal.asOf, signal.knownOn).suppressed
+    );
     const heldTickers = new Set(bookOut.map((r) => r.ticker));
-    const entryCandidates = donchianBatch.signals
+    const entryCandidates = availableSignals
       .filter((s) => s.side === "BUY" && !heldTickers.has(s.symbol))
       .map((s) => ({
         symbol: s.symbol,
@@ -340,7 +349,7 @@ export async function GET() {
         asOf: s.asOf,
         knownOn: s.knownOn,
       }));
-    const exitHints = donchianBatch.signals
+    const exitHints = availableSignals
       .filter((s) => s.side === "SELL" && heldTickers.has(s.symbol))
       .map((s) => ({
         symbol: s.symbol,
@@ -396,6 +405,47 @@ export async function GET() {
           `symbol, company_name, side, shares, entry, last, stop, n, risk_usd,
            sector, reason, rank, breakout, green, unrealized_pnl_usd, days_held, opened_at`
         );
+        const xsTickers = xsBook.map((row) => row.symbol);
+        const xsCutoff = new Date();
+        xsCutoff.setUTCDate(xsCutoff.getUTCDate() - 30);
+        const xsPriceRows =
+          xsTickers.length === 0
+            ? []
+            : await fetchAll<{
+                symbol: string;
+                date: string;
+                close: number | null;
+              }>(
+                sb,
+                "prices_daily",
+                "symbol, date, close",
+                (q) =>
+                  q
+                    .in("symbol", xsTickers)
+                    .gte("date", xsCutoff.toISOString().slice(0, 10))
+                    .order("date", { ascending: false })
+              );
+        const xsMarked = enrichLoopBookWithPrices(
+          xsBook.map((row) => ({
+            ticker: row.symbol,
+            shares: row.shares,
+            entry: row.entry,
+            last: row.last,
+            openedAt: row.opened_at,
+            unrealizedPnlUsd: row.unrealized_pnl_usd,
+            daysHeld: row.days_held,
+          })),
+          xsPriceRows.map((row) => ({
+            symbol: row.symbol,
+            date: row.date,
+            close: positivePrice(row.close),
+            // XS producer marks on raw close, not adjusted close.
+            adj_close: null,
+          }))
+        );
+        const xsMarkByTicker = new Map(
+          xsMarked.rows.map((row) => [row.ticker, row])
+        );
         const xsFreshness = evaluateFreshness(xsLatest.asof_date, null);
         const xsStaleReason = xsFreshness.stale
           ? `XS run ${xsLatest.asof_date} is stale.`
@@ -412,26 +462,29 @@ export async function GET() {
             stale: xsFreshness.stale,
             staleReason: xsStaleReason,
           },
-          book: xsBook.map((r) => ({
-            ticker: r.symbol,
-            companyName: r.company_name,
-            shares: r.shares,
-            entry: r.entry,
-            last: r.last,
-            stop: r.stop,
-            sector: r.sector,
-            reason: r.reason,
-            rank: r.rank,
-            rsPct: r.n,
-            unrealizedPnlUsd: r.unrealized_pnl_usd,
-            daysHeld: r.days_held,
-            openedAt: r.opened_at,
-            priceAsOfDate: r.last == null ? null : xsLatest.asof_date,
-            ...priceTruth(
-              r.last == null ? null : xsLatest.asof_date,
-              xsLatest.asof_date
-            ),
-          })),
+          book: xsBook.map((r) => {
+            const mark = xsMarkByTicker.get(r.symbol);
+            const markDate = mark?.priceAsOfDate ?? null;
+            return {
+              ticker: r.symbol,
+              companyName: r.company_name,
+              shares: r.shares,
+              entry: r.entry,
+              last: markDate ? mark?.last ?? null : r.last,
+              stop: r.stop,
+              sector: r.sector,
+              reason: r.reason,
+              rank: r.rank,
+              rsPct: r.n,
+              unrealizedPnlUsd: markDate
+                ? mark?.unrealizedPnlUsd ?? null
+                : r.unrealized_pnl_usd,
+              daysHeld: markDate ? mark?.daysHeld ?? null : r.days_held,
+              openedAt: r.opened_at,
+              priceAsOfDate: markDate,
+              ...priceTruth(markDate, xsLatest.asof_date),
+            };
+          }),
           harness: xsLatest.harness,
         };
       }
