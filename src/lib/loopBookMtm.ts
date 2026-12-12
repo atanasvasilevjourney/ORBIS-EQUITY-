@@ -1,5 +1,7 @@
 /** Mark LOOP open book to latest EOD bar in prices_daily (display-only MTM). */
 
+import { isEodStale, nyCalendarDate } from "@/lib/freshness";
+
 export type LoopBookInput = {
   ticker: string;
   shares: number;
@@ -54,7 +56,7 @@ function calendarDaysBetween(startIso: string, endIso: string): number {
 export function enrichLoopBookWithPrices(
   book: LoopBookInput[],
   bars: PriceBar[],
-  todayIso?: string
+  _todayIso?: string
 ): { rows: LoopBookEnriched[]; priceAsOfDate: string | null } {
   const latest = latestCloseBySymbol(bars);
   let maxDate: string | null = null;
@@ -80,9 +82,6 @@ export function enrichLoopBookWithPrices(
     };
   });
 
-  const today = todayIso ?? new Date().toISOString().slice(0, 10);
-  if (!maxDate) maxDate = today;
-
   return { rows, priceAsOfDate: maxDate };
 }
 
@@ -90,4 +89,29 @@ export function tradingStaleDays(lastDateIso: string | null, todayIso?: string):
   if (!lastDateIso) return null;
   const today = todayIso ?? new Date().toISOString().slice(0, 10);
   return calendarDaysBetween(lastDateIso, today);
+}
+
+export function loopStrategyGate(
+  asOf: string | null,
+  knownOn: string | null,
+  now = new Date()
+): { suppressed: boolean; reason: string | null } {
+  if (!asOf || !knownOn) {
+    return { suppressed: true, reason: "Strategy availability is unknown." };
+  }
+  if (isEodStale(asOf, now)) {
+    return { suppressed: true, reason: `Strategy snapshot ${asOf} is stale.` };
+  }
+  const knownDate = knownOn.slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(knownDate)) {
+    return { suppressed: true, reason: "Strategy known-on date is unknown." };
+  }
+  const today = nyCalendarDate(now);
+  if (knownDate > today) {
+    return {
+      suppressed: true,
+      reason: `Strategy is not known until ${knownDate} (New York).`,
+    };
+  }
+  return { suppressed: false, reason: null };
 }

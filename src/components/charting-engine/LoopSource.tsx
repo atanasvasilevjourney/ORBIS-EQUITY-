@@ -75,8 +75,11 @@ function Stat({ label, value, tone }: { label: string; value: ReactNode; tone?: 
 }
 
 function PositionDetail({ row }: { row: LoopPositionModel }) {
+  const priceFresh = row.priceStatus === "fresh";
   const pnlTone =
-    (row.unrealizedPnlUsd ?? 0) >= 0
+    !priceFresh
+      ? "var(--text-muted)"
+      : (row.unrealizedPnlUsd ?? 0) >= 0
       ? "var(--accent-bull)"
       : "var(--accent-bear)";
   return (
@@ -85,11 +88,19 @@ function PositionDetail({ row }: { row: LoopPositionModel }) {
         <Stat label="SLEEVE" value={row.sleeve === "xs" ? "XS" : "DONCHIAN"} />
         <Stat label="SHARES" value={integer(row.shares)} />
         <Stat label="ENTRY" value={px(row.entry)} tone="var(--accent-warning)" />
-        <Stat label="LAST" value={px(row.last)} />
-        <Stat label="STOP" value={px(row.stop)} tone="var(--accent-bear)" />
-        <Stat label="P&L" value={usd(row.unrealizedPnlUsd)} tone={pnlTone} />
         <Stat
-          label={row.sleeve === "xs" ? "RS" : "RISK"}
+          label="LAST"
+          value={priceFresh ? px(row.last) : row.priceStatus.toUpperCase()}
+          tone={priceFresh ? undefined : "var(--accent-warning)"}
+        />
+        <Stat label="STOP" value={px(row.stop)} tone="var(--accent-bear)" />
+        <Stat
+          label="P&L"
+          value={priceFresh ? usd(row.unrealizedPnlUsd) : "—"}
+          tone={pnlTone}
+        />
+        <Stat
+          label={row.sleeve === "xs" ? "RS" : "NOTIONAL"}
           value={row.sleeve === "xs" ? integer(row.rsPct) : usd(row.riskUsd)}
         />
         <Stat label="DAYS" value={integer(row.daysHeld)} />
@@ -101,9 +112,14 @@ function PositionDetail({ row }: { row: LoopPositionModel }) {
         </p>
         <p>
           {row.sector ?? "No sector"} · opened {row.openedAt ?? "—"} · px{" "}
-          {row.priceAsOfDate ?? row.sessionDate ?? "—"}
+          {row.priceAsOfDate ?? "unknown"}
         </p>
       </div>
+      {row.priceStatus !== "fresh" ? (
+        <p className="rounded border border-[var(--accent-warning)] px-3 py-2 text-[10px] text-[var(--accent-warning)]">
+          {row.priceStatus.toUpperCase()}: {row.priceReason ?? "Price freshness is unknown."}
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -119,7 +135,7 @@ function OrderDetail({ row }: { row: LoopOrderModel }) {
         <Stat label="SHARES" value={integer(row.shares)} />
         <Stat label="LIMIT" value={row.limitPrice == null ? "MKT" : px(row.limitPrice)} />
         <Stat label="FILL" value={px(row.fillPrice)} />
-        <Stat label="RISK" value={usd(row.riskUsd)} tone="var(--accent-warning)" />
+        <Stat label="NOTIONAL" value={usd(row.riskUsd)} tone="var(--accent-warning)" />
       </div>
       <div className="rounded border border-[var(--border)] px-3 py-2 text-[var(--text-secondary)]">
         <span className="text-[10px] text-[var(--text-muted)]">ORDER REASON </span>
@@ -215,24 +231,28 @@ function Summary({
   asOfDate,
   equity,
   deployedPct,
-  openRiskPct,
   names,
-  showRisk = true,
+  stale,
+  staleReason,
 }: {
   asOfDate: string | null;
   equity: number | null;
   deployedPct: number | null;
-  openRiskPct: number | null;
   names: number | null;
-  showRisk?: boolean;
+  stale: boolean | null;
+  staleReason: string | null;
 }) {
   return (
     <div className="flex flex-wrap gap-x-3 gap-y-1 font-terminal text-[10px] text-[var(--text-muted)]">
       <span>EQUITY {usd(equity)}</span>
       <span>DEPLOYED {pct(deployedPct)}</span>
-      {showRisk ? <span>RISK {pct(openRiskPct)}</span> : null}
       <span>NAMES {integer(names)}</span>
       <span>AS OF {asOfDate ?? "—"}</span>
+      {stale ? (
+        <span className="text-[var(--accent-warning)]">
+          STALE · {staleReason ?? "snapshot is stale"}
+        </span>
+      ) : null}
     </div>
   );
 }
@@ -255,22 +275,29 @@ export function LoopSource({ moduleId }: { moduleId: ModuleId }) {
         referencePrice: position.referencePrice,
         sessionDate: position.sessionDate,
         primary: (
-          <span
-            className="font-bold tabular-nums"
-            style={{
-              color:
-                (position.unrealizedPnlUsd ?? 0) >= 0
-                  ? "var(--accent-bull)"
-                  : "var(--accent-bear)",
-            }}
-          >
-            {usd(position.unrealizedPnlUsd)}
-          </span>
+          position.priceStatus === "fresh" ? (
+            <span
+              className="font-bold tabular-nums"
+              style={{
+                color:
+                  (position.unrealizedPnlUsd ?? 0) >= 0
+                    ? "var(--accent-bull)"
+                    : "var(--accent-bear)",
+              }}
+            >
+              {usd(position.unrealizedPnlUsd)}
+            </span>
+          ) : (
+            <ToneBadge tone={position.priceStatus === "stale" ? "bear" : "info"}>
+              {position.priceStatus.toUpperCase()}
+            </ToneBadge>
+          )
         ),
         secondary: (
           <span className="block max-w-[13rem] truncate">
-            {px(position.last)} · {integer(position.daysHeld)}d ·{" "}
-            {compact(position.sector, 12)}
+            {position.priceStatus === "fresh"
+              ? `${px(position.last)} · ${integer(position.daysHeld)}d · ${compact(position.sector, 12)}`
+              : compact(position.priceReason, 27)}
           </span>
         ),
         rowKind: "position",
@@ -340,17 +367,15 @@ export function LoopSource({ moduleId }: { moduleId: ModuleId }) {
           ? "No orders in the latest Loop run."
           : "No Loop run is available."
         : desk.hasSignalSnapshot
-          ? "No published Loop entry or exit signals."
+          ? desk.signalSuppressionReason ??
+            "No published Loop entry or exit signals."
           : "No Loop signal snapshot is available.";
   const filters =
     moduleId === "loop-positions" ? (
       <div className="flex flex-wrap items-center gap-3">
         <SleeveFilter sleeve={sleeve} onChange={setSleeve} />
         {activePositionSummary ? (
-          <Summary
-            {...activePositionSummary}
-            showRisk={sleeve === "donchian"}
-          />
+          <Summary {...activePositionSummary} />
         ) : null}
       </div>
     ) : moduleId === "loop-signals" ? (
@@ -359,6 +384,11 @@ export function LoopSource({ moduleId }: { moduleId: ModuleId }) {
         <span className="font-terminal text-[10px] text-[var(--text-muted)]">
           SIGNALS {rows.length} · AS OF {desk.signalsAsOfDate ?? "—"}
         </span>
+        {desk.signalSuppressionReason ? (
+          <span className="font-terminal text-[10px] text-[var(--accent-warning)]">
+            {desk.signalSuppressionReason}
+          </span>
+        ) : null}
       </div>
     ) : (
       donchianSummary ? <Summary {...donchianSummary} /> : null
@@ -369,16 +399,30 @@ export function LoopSource({ moduleId }: { moduleId: ModuleId }) {
       : moduleId === "loop-signals"
         ? desk.signalsAsOfDate
         : donchianSummary?.asOfDate ?? null;
+  const sectionError =
+    moduleId === "loop-positions"
+      ? sleeve === "xs"
+        ? desk.sectionErrors.xsPositions
+        : desk.sectionErrors.positions
+      : moduleId === "loop-orders"
+        ? desk.sectionErrors.orders
+        : desk.sectionErrors.signals;
+  const workspaceStale =
+    moduleId === "loop-positions"
+      ? activePositionSummary?.stale !== false
+      : moduleId === "loop-signals"
+        ? desk.signalSuppressionReason !== null
+        : desk.stale;
 
   return (
     <Workspace
       rows={rows}
       loading={loading}
-      error={error || (data !== null && desk.malformed)}
+      error={error || (data !== null && sectionError)}
       retry={retry}
       listTitle={title}
       asOf={asOf}
-      stale={desk.stale}
+      stale={workspaceStale}
       filters={filters}
       empty={empty}
       detail={(row) => <LoopDetail row={row} />}

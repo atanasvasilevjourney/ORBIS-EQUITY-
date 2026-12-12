@@ -1,16 +1,45 @@
 import { NextResponse } from "next/server";
 import { createServerClient } from "@/lib/supabase/server";
 import { fetchAll } from "@/lib/supabase/paginate";
-import { enrichLoopBookWithPrices, tradingStaleDays } from "@/lib/loopBookMtm";
+import {
+  enrichLoopBookWithPrices,
+  loopStrategyGate,
+  tradingStaleDays,
+} from "@/lib/loopBookMtm";
 import { latestPriceAsOf } from "@/lib/liteDeskGate";
 import { sectorExposureFromBook } from "@/lib/loopSectorHarness";
-import { evaluateFreshness } from "@/lib/freshness";
+import { evaluateFreshness, isEodStale } from "@/lib/freshness";
 import { closedTradesFromOrders } from "@/lib/loopClosedTrades";
-import { gateOrders, staleHeadline } from "@/lib/signalGate";
+import { staleHeadline } from "@/lib/signalGate";
 import { fetchLatestStrategySignals } from "@/lib/strategySignals";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
+
+function priceTruth(
+  priceAsOfDate: string | null,
+  runAsOfDate: string | null
+): { priceStatus: "fresh" | "stale" | "unknown"; priceReason: string | null } {
+  if (!priceAsOfDate) {
+    return {
+      priceStatus: "unknown",
+      priceReason: "No market bar is available for this symbol.",
+    };
+  }
+  if (isEodStale(runAsOfDate)) {
+    return {
+      priceStatus: "stale",
+      priceReason: `Loop run ${runAsOfDate ?? "date unknown"} is stale.`,
+    };
+  }
+  if (isEodStale(priceAsOfDate)) {
+    return {
+      priceStatus: "stale",
+      priceReason: `Price ${priceAsOfDate} is stale.`,
+    };
+  }
+  return { priceStatus: "fresh", priceReason: null };
+}
 
 export async function GET() {
   try {
@@ -230,6 +259,7 @@ export async function GET() {
     let bookOut = bookBase.map((r) => ({
       ...r,
       priceAsOfDate: null as string | null,
+      ...priceTruth(null, latest.asof_date),
     }));
 
     if (tickers.length === 0) {
@@ -275,18 +305,31 @@ export async function GET() {
       stale = freshVerdict.stale;
       bookOut = bookBase.map((base) => {
         const hit = enriched.rows.find((e) => e.ticker === base.ticker);
-        if (!hit) return { ...base, priceAsOfDate: null };
+        if (!hit) {
+          return {
+            ...base,
+            priceAsOfDate: null,
+            ...priceTruth(null, latest.asof_date),
+          };
+        }
         return {
           ...base,
           last: hit.last,
           unrealizedPnlUsd: hit.unrealizedPnlUsd,
           daysHeld: hit.daysHeld,
           priceAsOfDate: hit.priceAsOfDate,
+          ...priceTruth(hit.priceAsOfDate, latest.asof_date),
         };
       });
     }
 
     const donchianBatch = await fetchLatestStrategySignals(sb, "donchian_vwap");
+    const strategyGate = loopStrategyGate(
+      donchianBatch.asOf,
+      donchianBatch.knownOn
+    );
+    const strategySuppressed =
+      freshVerdict.signalsSuppressed || strategyGate.suppressed;
     const heldTickers = new Set(bookOut.map((r) => r.ticker));
     const entryCandidates = donchianBatch.signals
       .filter((s) => s.side === "BUY" && !heldTickers.has(s.symbol))
@@ -315,6 +358,8 @@ export async function GET() {
         runId: string;
         lastRunAt: string | null;
         headline: string | null;
+        stale: boolean;
+        staleReason: string | null;
       };
       book: Array<{
         ticker: string;
@@ -322,6 +367,7 @@ export async function GET() {
         shares: number;
         entry: number;
         last: number | null;
+        stop: number | null;
         sector: string | null;
         reason: string | null;
         rank: number | null;
@@ -329,6 +375,9 @@ export async function GET() {
         unrealizedPnlUsd: number | null;
         daysHeld: number | null;
         openedAt: string | null;
+        priceAsOfDate: string | null;
+        priceStatus: "fresh" | "stale" | "unknown";
+        priceReason: string | null;
       }>;
       harness: Record<string, unknown> | null;
     } | null = null;
@@ -347,15 +396,21 @@ export async function GET() {
           `symbol, company_name, side, shares, entry, last, stop, n, risk_usd,
            sector, reason, rank, breakout, green, unrealized_pnl_usd, days_held, opened_at`
         );
+        const xsFreshness = evaluateFreshness(xsLatest.asof_date, null);
+        const xsStaleReason = xsFreshness.stale
+          ? `XS run ${xsLatest.asof_date} is stale.`
+          : null;
         xs = {
           summary: {
             equity: xsLatest.equity,
             deployedPct: xsLatest.deployed_pct,
-            names: xsLatest.names,
+            names: xsBook.length,
             asOfDate: xsLatest.asof_date,
             runId: xsLatest.run_id,
             lastRunAt: xsLatest.computed_at,
             headline: xsLatest.headline,
+            stale: xsFreshness.stale,
+            staleReason: xsStaleReason,
           },
           book: xsBook.map((r) => ({
             ticker: r.symbol,
@@ -363,6 +418,7 @@ export async function GET() {
             shares: r.shares,
             entry: r.entry,
             last: r.last,
+            stop: r.stop,
             sector: r.sector,
             reason: r.reason,
             rank: r.rank,
@@ -370,6 +426,11 @@ export async function GET() {
             unrealizedPnlUsd: r.unrealized_pnl_usd,
             daysHeld: r.days_held,
             openedAt: r.opened_at,
+            priceAsOfDate: r.last == null ? null : xsLatest.asof_date,
+            ...priceTruth(
+              r.last == null ? null : xsLatest.asof_date,
+              xsLatest.asof_date
+            ),
           })),
           harness: xsLatest.harness,
         };
@@ -383,7 +444,7 @@ export async function GET() {
         equity: latest.equity,
         deployedPct: latest.deployed_pct,
         openRiskPct: latest.open_risk_pct,
-        names: latest.names,
+        names: bookOut.length,
         lastLoopRunAt: latest.computed_at,
         asOfDate: latest.asof_date,
         runId: latest.run_id,
@@ -391,8 +452,9 @@ export async function GET() {
         posture: latest.posture,
       },
       book: bookOut,
-      orders: gateOrders(
-        orders.map((o) => ({
+      orders: freshVerdict.signalsSuppressed
+        ? []
+        : orders.map((o) => ({
           id: o.id,
           ticker: o.ticker,
           action: o.action,
@@ -409,8 +471,6 @@ export async function GET() {
           riskUsd: o.risk_usd,
           createdAt: o.created_at?.slice(0, 10) ?? null,
         })),
-        freshVerdict.signalsSuppressed
-      ),
       harness: (() => {
         const cfg = harness.config ?? null;
         const maxNames = typeof cfg?.maxNames === "number" ? cfg.maxNames : 8;
@@ -449,8 +509,12 @@ export async function GET() {
         donchianVwap: {
           asOf: donchianBatch.asOf,
           knownOn: donchianBatch.knownOn,
-          entryCandidates: freshVerdict.signalsSuppressed ? [] : entryCandidates,
-          exitHints: freshVerdict.signalsSuppressed ? [] : exitHints,
+          suppressed: strategySuppressed,
+          reason: strategySuppressed
+            ? strategyGate.reason ?? "Loop run signals are suppressed."
+            : null,
+          entryCandidates: strategySuppressed ? [] : entryCandidates,
+          exitHints: strategySuppressed ? [] : exitHints,
         },
       },
       xs,

@@ -175,6 +175,7 @@ describe("parseLoopPayload", () => {
         daysHeld: 4,
         openedAt: "2026-12-05",
         priceAsOfDate: "2026-12-11",
+        priceStatus: "fresh",
       },
     ],
     orders: [
@@ -203,7 +204,13 @@ describe("parseLoopPayload", () => {
       },
     },
     xs: {
-      summary: { asOfDate: "2026-12-11", equity: 100_000, deployedPct: 0.2, names: 1 },
+      summary: {
+        asOfDate: "2026-12-11",
+        equity: 100_000,
+        deployedPct: 0.2,
+        names: 1,
+        stale: false,
+      },
       book: [
         {
           ticker: "XOM",
@@ -211,12 +218,15 @@ describe("parseLoopPayload", () => {
           shares: 8,
           entry: 110,
           last: 114,
+          stop: 105,
           reason: "Sector RS",
           rank: 71,
           rsPct: 88,
           unrealizedPnlUsd: 32,
           daysHeld: 2,
           openedAt: "2026-12-09",
+          priceAsOfDate: "2026-12-11",
+          priceStatus: "fresh",
         },
       ],
     },
@@ -235,8 +245,12 @@ describe("parseLoopPayload", () => {
       sleeve: "xs",
       referencePrice: 114,
       rsPct: 88,
+      stop: 105,
     });
-    expect(desk.positions.xs[0].levels.map((level) => level.title)).toEqual(["Entry"]);
+    expect(desk.positions.xs[0].levels.map((level) => level.title)).toEqual([
+      "Entry",
+      "ATR stop",
+    ]);
     expect(desk.summaries.donchian).toMatchObject({
       asOfDate: "2026-12-11",
       equity: 100_000,
@@ -275,19 +289,25 @@ describe("parseLoopPayload", () => {
     expect(desk.signalsAsOfDate).toBe("2026-12-11");
   });
 
-  it("suppresses stale orders, signals, and every chart level", () => {
+  it("suppresses stale Donchian overlays and orders while keeping independently fresh data", () => {
     const desk = parseLoopPayload({ ...payload, stale: true }, "2026-12-12");
 
     expect(desk.positions.donchian[0].levels).toEqual([]);
-    expect(desk.positions.xs[0].levels).toEqual([]);
+    expect(desk.positions.xs[0].levels.map((level) => level.title)).toEqual([
+      "Entry",
+      "ATR stop",
+    ]);
     expect(desk.orders).toEqual([]);
-    expect(desk.signals).toEqual([]);
+    expect(desk.signals).toHaveLength(3);
   });
 
   it("honors signalsSuppressed and excludes signals not yet known", () => {
-    expect(
-      parseLoopPayload({ ...payload, signalsSuppressed: true }, "2026-12-12").signals
-    ).toEqual([]);
+    const suppressed = parseLoopPayload(
+      { ...payload, signalsSuppressed: true },
+      "2026-12-12"
+    );
+    expect(suppressed.signals).toEqual([]);
+    expect(suppressed.orders).toEqual([]);
 
     const desk = parseLoopPayload(
       {
@@ -318,6 +338,123 @@ describe("parseLoopPayload", () => {
 
     expect(desk.signals.map((signal) => signal.symbol)).toEqual(["KNOWN"]);
     expect(desk.signalsAsOfDate).toBe("2026-12-11");
+    expect(desk.signalSuppressionReason).toBeNull();
+  });
+
+  it("gates strategy on its own stale as-of date", () => {
+    const desk = parseLoopPayload(
+      {
+        ...payload,
+        strategy: {
+          donchianVwap: {
+            asOf: "2026-11-01",
+            knownOn: "2026-11-02",
+            entryCandidates: [
+              { symbol: "OLD", score: 1, reason: "stale strategy batch" },
+            ],
+            exitHints: [],
+          },
+        },
+      },
+      "2026-12-12"
+    );
+
+    expect(desk.signals).toEqual([]);
+    expect(desk.signalSuppressionReason).toMatch(/stale/i);
+  });
+
+  it("derives summary names from actual positions", () => {
+    const desk = parseLoopPayload(
+      {
+        ...payload,
+        summary: { ...payload.summary, names: 0 },
+        book: [
+          payload.book[0],
+          { ...payload.book[0], ticker: "MSFT" },
+          { ...payload.book[0], ticker: "NVDA" },
+        ],
+        xs: {
+          ...payload.xs,
+          summary: { ...payload.xs.summary, names: 0 },
+        },
+      },
+      "2026-12-12"
+    );
+
+    expect(desk.summaries.donchian?.names).toBe(3);
+    expect(desk.summaries.xs?.names).toBe(1);
+  });
+
+  it("marks missing and stale row prices without overlays or chart references", () => {
+    const desk = parseLoopPayload(
+      {
+        ...payload,
+        book: [
+          {
+            ...payload.book[0],
+            ticker: "STALE",
+            priceAsOfDate: "2026-11-01",
+            priceStatus: "stale",
+            priceReason: "Price is older than the NYSE freshness floor",
+          },
+          {
+            ...payload.book[0],
+            ticker: "UNKNOWN",
+            priceAsOfDate: null,
+            priceStatus: "unknown",
+            priceReason: "No market bar for this symbol",
+          },
+        ],
+      },
+      "2026-12-12"
+    );
+
+    expect(desk.positions.donchian[0]).toMatchObject({
+      priceStatus: "stale",
+      referencePrice: null,
+      levels: [],
+    });
+    expect(desk.positions.donchian[0].priceReason).toMatch(/older/i);
+    expect(desk.positions.donchian[1]).toMatchObject({
+      priceStatus: "unknown",
+      referencePrice: null,
+      levels: [],
+    });
+  });
+
+  it("does not present a stale XS run as fresh", () => {
+    const desk = parseLoopPayload(
+      {
+        ...payload,
+        xs: {
+          summary: {
+            ...payload.xs.summary,
+            asOfDate: "2026-11-01",
+            stale: true,
+            staleReason: "XS run is stale",
+          },
+          book: [
+            {
+              ...payload.xs.book[0],
+              priceAsOfDate: "2026-11-01",
+              priceStatus: "stale",
+              priceReason: "XS run is stale",
+            },
+          ],
+        },
+      },
+      "2026-12-12"
+    );
+
+    expect(desk.summaries.xs).toMatchObject({
+      stale: true,
+      staleReason: "XS run is stale",
+    });
+    expect(desk.positions.xs[0]).toMatchObject({
+      referencePrice: null,
+      levels: [],
+      priceStatus: "stale",
+    });
   });
 
   it("only emits Loop levels for positive prices", () => {
@@ -351,6 +488,27 @@ describe("parseLoopPayload", () => {
     expect(desk.signals).toEqual([]);
     expect(desk.asOfDate).toBeNull();
     expect(desk.malformed).toBe(true);
+  });
+
+  it("does not fail positions when optional order and strategy sections are absent", () => {
+    const desk = parseLoopPayload(
+      {
+        summary: {
+          equity: 100_000,
+          deployedPct: 0,
+          names: 0,
+          asOfDate: "2026-12-11",
+        },
+        book: [],
+        stale: false,
+      },
+      "2026-12-12"
+    );
+
+    expect(desk.sectionErrors.positions).toBe(false);
+    expect(desk.sectionErrors.orders).toBe(false);
+    expect(desk.sectionErrors.signals).toBe(false);
+    expect(desk.malformed).toBe(false);
   });
 
   it("distinguishes missing snapshots from empty results", () => {
@@ -402,6 +560,8 @@ describe("sortLoopSignals", () => {
       stale: false,
       strategy: {
         donchianVwap: {
+          asOf: "2026-12-11",
+          knownOn: "2026-12-12",
           entryCandidates: [
             { symbol: "MSFT", score: 0.8, reason: "entry" },
             { symbol: "AAPL", score: 1.2, reason: "entry" },

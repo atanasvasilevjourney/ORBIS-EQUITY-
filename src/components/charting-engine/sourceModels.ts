@@ -1,4 +1,6 @@
 import type { ChartLevel } from "@/components/chart/TradingChart";
+import { isEodStale } from "@/lib/freshness";
+import { loopStrategyGate } from "@/lib/loopBookMtm";
 
 export type OrbRowModel = {
   id: string;
@@ -64,6 +66,8 @@ export type LoopPositionModel = {
   daysHeld: number | null;
   openedAt: string | null;
   priceAsOfDate: string | null;
+  priceStatus: "fresh" | "stale" | "unknown";
+  priceReason: string | null;
   levels: ChartLevel[];
 };
 
@@ -100,6 +104,8 @@ export type LoopSummaryModel = {
   openRiskPct: number | null;
   names: number | null;
   status: string | null;
+  stale: boolean | null;
+  staleReason: string | null;
 };
 
 export type LoopDeskModel = {
@@ -108,6 +114,13 @@ export type LoopDeskModel = {
   hasSignalSnapshot: boolean;
   stale: boolean;
   malformed: boolean;
+  signalSuppressionReason: string | null;
+  sectionErrors: {
+    positions: boolean;
+    xsPositions: boolean;
+    orders: boolean;
+    signals: boolean;
+  };
   headline: string | null;
   summaries: {
     donchian: LoopSummaryModel | null;
@@ -239,15 +252,29 @@ export function parseOrbPayload(payload: unknown): OrbDeskModel {
   };
 }
 
-function loopSummary(value: unknown): LoopSummaryModel | null {
+function loopSummary(
+  value: unknown,
+  names: number | null,
+  staleFallback: boolean,
+  now: Date
+): LoopSummaryModel | null {
   if (!isRecord(value)) return null;
+  const asOfDate = text(value.asOfDate);
+  const stale =
+    typeof value.stale === "boolean"
+      ? value.stale
+      : staleFallback || isEodStale(asOfDate, now);
   return {
-    asOfDate: text(value.asOfDate),
+    asOfDate,
     equity: number(value.equity),
     deployedPct: number(value.deployedPct),
     openRiskPct: number(value.openRiskPct),
-    names: number(value.names),
+    names,
     status: text(value.status),
+    stale,
+    staleReason:
+      text(value.staleReason) ??
+      (stale ? `Snapshot ${asOfDate ?? "date unknown"} is stale.` : null),
   };
 }
 
@@ -255,18 +282,41 @@ function loopPosition(
   raw: UnknownRecord,
   sleeve: "donchian" | "xs",
   sessionDate: string | null,
-  levelsVisible: boolean
+  sleeveStale: boolean,
+  now: Date
 ): LoopPositionModel | null {
   const ticker = symbol(raw.ticker);
   if (!ticker) return null;
   const entry = number(raw.entry);
   const stop = number(raw.stop);
+  const priceAsOfDate = text(raw.priceAsOfDate);
+  const explicitStatus = text(raw.priceStatus);
+  const priceStatus: LoopPositionModel["priceStatus"] =
+    sleeveStale
+      ? "stale"
+      : explicitStatus === "fresh" ||
+          explicitStatus === "stale" ||
+          explicitStatus === "unknown"
+        ? explicitStatus
+        : !priceAsOfDate
+          ? "unknown"
+          : isEodStale(priceAsOfDate, now)
+            ? "stale"
+            : "fresh";
+  const priceReason =
+    text(raw.priceReason) ??
+    (priceStatus === "unknown"
+      ? "No market bar is available for this symbol."
+      : priceStatus === "stale"
+        ? `Price ${priceAsOfDate ?? "date unknown"} is stale.`
+        : null);
+  const levelsVisible = !sleeveStale && priceStatus === "fresh";
   return {
     id: `${sleeve}-${ticker}`,
     symbol: ticker,
     companyName: text(raw.companyName) ?? undefined,
     sleeve,
-    referencePrice: number(raw.last) ?? entry,
+    referencePrice: priceStatus === "fresh" ? number(raw.last) ?? entry : null,
     sessionDate,
     shares: number(raw.shares),
     entry,
@@ -280,7 +330,9 @@ function loopPosition(
     unrealizedPnlUsd: number(raw.unrealizedPnlUsd),
     daysHeld: number(raw.daysHeld),
     openedAt: text(raw.openedAt),
-    priceAsOfDate: text(raw.priceAsOfDate),
+    priceAsOfDate,
+    priceStatus,
+    priceReason,
     levels: levelsVisible
       ? [
           ...level(entry, "Entry", "var(--accent-warning)"),
@@ -319,16 +371,14 @@ function loopOrder(
   };
 }
 
-function isFutureKnownOn(knownOn: string | null, today: string) {
-  if (!knownOn) return false;
-  const date = knownOn.slice(0, 10);
-  return /^\d{4}-\d{2}-\d{2}$/.test(date) && date > today;
-}
-
 export function parseLoopPayload(
   payload: unknown,
-  today = new Date().toISOString().slice(0, 10)
+  now: Date | string = new Date()
 ): LoopDeskModel {
+  const nowDate =
+    typeof now === "string"
+      ? new Date(`${now.slice(0, 10)}T17:00:00-05:00`)
+      : now;
   const rootIsRecord = isRecord(payload);
   const root = record(payload);
   const summary = record(root.summary);
@@ -368,34 +418,78 @@ export function parseLoopPayload(
     }];
   });
 
-  const signalRows = [...entries, ...exits].filter(
-    (signal) => !isFutureKnownOn(signal.knownOn, today)
+  const strategyGate = loopStrategyGate(
+    strategyAsOf,
+    strategyKnownOn ?? strategyAsOf,
+    nowDate
   );
-  const signals =
-    stale || root.signalsSuppressed === true ? [] : signalRows;
-  const malformed =
-    !rootIsRecord ||
+  const explicitStrategySuppressed = strategy.suppressed === true;
+  const rootSignalsSuppressed = root.signalsSuppressed === true;
+  const signalRows = [...entries, ...exits].filter(
+    (signal) =>
+      !loopStrategyGate(signal.asOf, signal.knownOn, nowDate).suppressed
+  );
+  const signalsSuppressed =
+    rootSignalsSuppressed ||
+    explicitStrategySuppressed ||
+    strategyGate.suppressed;
+  const signals = signalsSuppressed ? [] : signalRows;
+  const rootError = !rootIsRecord;
+  const positionsError =
+    rootError ||
     invalidOptionalRecord(root.summary) ||
-    !Array.isArray(root.book) ||
-    !Array.isArray(root.orders) ||
-    invalidRows(root.book, "ticker") ||
-    invalidRows(root.orders, "ticker") ||
+    (root.book !== undefined &&
+      (!Array.isArray(root.book) || invalidRows(root.book, "ticker")));
+  const xsPositionsError =
+    rootError ||
     invalidOptionalRecord(root.xs) ||
     (isRecord(root.xs) &&
       (invalidOptionalRecord(root.xs.summary) ||
-        !Array.isArray(root.xs.book) ||
-        invalidRows(root.xs.book, "ticker"))) ||
+        (root.xs.book !== undefined &&
+          (!Array.isArray(root.xs.book) ||
+            invalidRows(root.xs.book, "ticker")))));
+  const ordersError =
+    rootError ||
+    (root.orders !== undefined &&
+      (!Array.isArray(root.orders) || invalidRows(root.orders, "ticker")));
+  const signalsError =
+    rootError ||
     (root.strategy !== undefined &&
       (!isRecord(root.strategy) ||
         !isRecord(strategyRoot.donchianVwap) ||
-        !Array.isArray(strategy.entryCandidates) ||
-        !Array.isArray(strategy.exitHints) ||
-        invalidRows(strategy.entryCandidates, "symbol") ||
-        invalidRows(strategy.exitHints, "symbol"))) ||
-    (isRecord(root.summary) && root.strategy === undefined) ||
+        (strategy.entryCandidates !== undefined &&
+          (!Array.isArray(strategy.entryCandidates) ||
+            invalidRows(strategy.entryCandidates, "symbol"))) ||
+        (strategy.exitHints !== undefined &&
+          (!Array.isArray(strategy.exitHints) ||
+            invalidRows(strategy.exitHints, "symbol")))));
+  const sectionErrors = {
+    positions: positionsError,
+    xsPositions: xsPositionsError,
+    orders: ordersError,
+    signals: signalsError,
+  };
+  const malformed =
+    Object.values(sectionErrors).some(Boolean) ||
     (root.stale !== undefined && typeof root.stale !== "boolean") ||
     (root.signalsSuppressed !== undefined &&
       typeof root.signalsSuppressed !== "boolean");
+  const donchianRows = records(root.book).flatMap((raw) => {
+    const row = loopPosition(raw, "donchian", asOfDate, stale, nowDate);
+    return row ? [row] : [];
+  });
+  const xsRowsRaw = records(xs.book);
+  const xsSummaryModel = loopSummary(
+    xs.summary,
+    Array.isArray(xs.book) ? xsRowsRaw.length : number(xsSummary.names),
+    false,
+    nowDate
+  );
+  const xsStale = xsSummaryModel?.stale !== false;
+  const xsRows = xsRowsRaw.flatMap((raw) => {
+    const row = loopPosition(raw, "xs", xsAsOfDate, xsStale, nowDate);
+    return row ? [row] : [];
+  });
 
   return {
     asOfDate,
@@ -403,22 +497,28 @@ export function parseLoopPayload(
     hasSignalSnapshot: isRecord(strategyRoot.donchianVwap),
     stale,
     malformed,
+    signalSuppressionReason: signalsSuppressed
+      ? text(strategy.reason) ??
+        (rootSignalsSuppressed
+          ? "Loop signals are suppressed."
+          : strategyGate.reason)
+      : null,
+    sectionErrors,
     headline: text(root.headline),
     summaries: {
-      donchian: loopSummary(root.summary),
-      xs: loopSummary(xs.summary),
+      donchian: loopSummary(
+        root.summary,
+        Array.isArray(root.book) ? donchianRows.length : number(summary.names),
+        stale,
+        nowDate
+      ),
+      xs: xsSummaryModel,
     },
     positions: {
-      donchian: records(root.book).flatMap((raw) => {
-        const row = loopPosition(raw, "donchian", asOfDate, !stale);
-        return row ? [row] : [];
-      }),
-      xs: records(xs.book).flatMap((raw) => {
-        const row = loopPosition(raw, "xs", xsAsOfDate, !stale);
-        return row ? [row] : [];
-      }),
+      donchian: donchianRows,
+      xs: xsRows,
     },
-    orders: stale
+    orders: stale || rootSignalsSuppressed
       ? []
       : records(root.orders).flatMap((raw, index) => {
           const row = loopOrder(raw, index, asOfDate, true);

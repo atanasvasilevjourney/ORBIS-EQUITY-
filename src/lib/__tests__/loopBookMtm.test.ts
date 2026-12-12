@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { enrichLoopBookWithPrices, latestCloseBySymbol, tradingStaleDays } from "@/lib/loopBookMtm";
+import {
+  enrichLoopBookWithPrices,
+  latestCloseBySymbol,
+  loopStrategyGate,
+  tradingStaleDays,
+} from "@/lib/loopBookMtm";
 
 describe("loopBookMtm", () => {
   it("picks the newest bar per symbol", () => {
@@ -34,5 +39,47 @@ describe("loopBookMtm", () => {
 
   it("computes stale calendar gap", () => {
     expect(tradingStaleDays("2026-10-10", "2026-10-12")).toBe(2);
+  });
+
+  it("keeps price dates unknown when no symbol has a market bar", () => {
+    const result = enrichLoopBookWithPrices(
+      [
+        {
+          ticker: "MISSING",
+          shares: 10,
+          entry: 50,
+          last: 52,
+          openedAt: "2026-10-01",
+          unrealizedPnlUsd: 20,
+          daysHeld: 2,
+        },
+      ],
+      [],
+      "2026-10-12"
+    );
+
+    expect(result.priceAsOfDate).toBeNull();
+    expect(result.rows[0].priceAsOfDate).toBeNull();
+  });
+
+  it("gates strategy batches on their own NYSE dates", () => {
+    const now = new Date("2026-12-12T02:00:00Z");
+
+    expect(loopStrategyGate("2026-12-11", "2026-12-11", now)).toEqual({
+      suppressed: false,
+      reason: null,
+    });
+    expect(loopStrategyGate("2026-11-01", "2026-11-02", now)).toMatchObject({
+      suppressed: true,
+      reason: expect.stringMatching(/stale/i),
+    });
+    expect(loopStrategyGate("2026-12-11", "2026-12-12", now)).toMatchObject({
+      suppressed: true,
+      reason: expect.stringMatching(/not known until/i),
+    });
+    expect(loopStrategyGate(null, null, now)).toMatchObject({
+      suppressed: true,
+      reason: expect.stringMatching(/unknown/i),
+    });
   });
 });
