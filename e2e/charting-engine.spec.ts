@@ -3,6 +3,7 @@ import { lastExpectedEodDate } from "../src/lib/freshness";
 
 const date = lastExpectedEodDate();
 const names = ["MSFT", "AAPL"].map((ticker) => ({
+  priceAsOf: date, priceVerified: true,
   ticker, companyName: ticker === "MSFT" ? "Microsoft" : "Apple", last: 101, vote: "BUY",
   bias: "LONG", confidence: "HIGH", levels: [{ price: 100, label: "Pivot", kind: "pivot" }],
   scenarios: [], ideas: [], rsi: 58, compositeScore: ticker === "MSFT" ? 80 : 70,
@@ -81,6 +82,14 @@ test("a bad response clears the chart and offers a retry", async ({ page }) => {
   await page.getByRole("button", { name: /Select AAPL/ }).click();
   await expect(page.getByRole("button", { name: "Retry chart" })).toBeVisible();
   await expect(page.locator(".tv-lightweight-charts")).toHaveCount(0);
+});
+
+test("the full Loop terminal distinguishes exposure from risk", async ({ page }) => {
+  await desks(page);
+  await page.goto("/loop");
+  await expect(page.getByText("DEPLOYED", { exact: true })).toBeVisible();
+  await expect(page.getByText("OPEN RISK", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("NOTIONAL $", { exact: true })).toBeVisible();
 });
 
 test("linked symbols survive redirects without changing the saved watchlist; portfolio requires confirmation", async ({ page }) => {

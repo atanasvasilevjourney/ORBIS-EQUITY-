@@ -27,6 +27,7 @@ type BookRow = {
   daysHeld: number | null;
   openedAt: string | null;
   priceAsOfDate: string | null;
+  priceStatus: "fresh" | "stale" | "unknown";
 };
 
 type OrderRow = {
@@ -66,7 +67,6 @@ type LoopData = {
   summary: {
     equity: number;
     deployedPct: number | null;
-    openRiskPct: number | null;
     names: number | null;
     lastLoopRunAt: string | null;
     asOfDate: string | null;
@@ -102,6 +102,7 @@ type LoopData = {
       runId: string;
       lastRunAt: string | null;
       headline: string | null;
+      stale: boolean;
     };
     book: {
       ticker: string;
@@ -109,6 +110,8 @@ type LoopData = {
       shares: number;
       entry: number;
       last: number | null;
+      priceStatus: "fresh" | "stale" | "unknown";
+      priceAsOfDate: string | null;
       sector: string | null;
       reason: string | null;
       rank: number | null;
@@ -143,6 +146,9 @@ export default function LoopPage() {
   const xs = d?.xs;
   const cfg = d?.harness?.config;
   const activeSummary = sleeve === "xs" && xs?.summary ? xs.summary : s;
+  const marks = (sleeve === "xs" ? xs?.book : d?.book) ?? [];
+  const markDates = new Set(marks.map(row => row.priceAsOfDate));
+  const priceDate = markDates.size > 1 ? "Mixed" : marks[0]?.priceAsOfDate;
   const cards = [
     {
       label: "EQUITY",
@@ -153,11 +159,6 @@ export default function LoopPage() {
       label: "DEPLOYED",
       value: activeSummary ? pct(activeSummary.deployedPct) : "—",
       color: "var(--accent-info)",
-    },
-    {
-      label: "OPEN RISK",
-      value: sleeve === "xs" ? "—" : s ? pct(s.openRiskPct) : "—",
-      color: (s?.openRiskPct ?? 0) > 0.064 ? "var(--accent-warning)" : "var(--accent-bull)",
     },
     {
       label: "NAMES",
@@ -172,12 +173,12 @@ export default function LoopPage() {
         sleeve === "xs"
           ? xs?.summary?.asOfDate ?? "—"
           : s?.asOfDate ?? "—",
-      color: d?.stale ? "var(--accent-warning)" : "",
+      color: (sleeve === "xs" ? xs?.summary.stale : d?.stale) ? "var(--accent-warning)" : "",
     },
     {
       label: "PX AS OF",
-      value: d?.priceAsOfDate ?? "—",
-      color: (d?.priceStaleDays ?? 0) > 1 ? "var(--accent-warning)" : "",
+      value: priceDate ?? "—",
+      color: marks.some(row => row.priceStatus !== "fresh") ? "var(--accent-warning)" : "",
     },
   ];
 
@@ -225,7 +226,7 @@ export default function LoopPage() {
         </div>
       )}
 
-      {(d?.loopRunStaleDays ?? 0) > 1 && (
+      {sleeve === "donchian" && (d?.loopRunStaleDays ?? 0) > 1 && (
         <div className="px-4 py-2 mb-4 rounded border border-[var(--accent-warning)] bg-[var(--badge-bg)] text-xs font-terminal text-[var(--text-secondary)]">
           Loop engine last ran on <strong>{s?.asOfDate}</strong>
           {(d?.loopRunStaleDays ?? 0) > 0 && <> ({d?.loopRunStaleDays} calendar days ago)</>}.
@@ -233,7 +234,7 @@ export default function LoopPage() {
         </div>
       )}
 
-      <MetricStrip items={cards} columns={6} loading={loading} />
+      <MetricStrip items={cards} columns={5} loading={loading} />
 
       <ModulePanel
         title="Open book"
@@ -297,10 +298,12 @@ export default function LoopPage() {
                       <td className="px-3 py-2 text-xs">{r.openedAt ?? "—"}</td>
                       <td className="px-3 py-2 text-right">{r.daysHeld ?? "—"}</td>
                       <td className="px-3 py-2 text-right">{px(r.entry)}</td>
-                      <td className="px-3 py-2 text-right">{px(r.last)}</td>
+                      <td className="px-3 py-2 text-right" title={r.priceAsOfDate ?? undefined}>
+                        {r.priceStatus === "fresh" ? px(r.last) : r.priceStatus ?? "unknown"}
+                      </td>
                       <td className="px-3 py-2 text-right">{r.rsPct == null ? "—" : Math.round(r.rsPct)}</td>
                       <td className="px-3 py-2 text-xs">{r.sector ?? "—"}</td>
-                      <td className="px-3 py-2 text-right font-bold" style={{ color: pnlColor }}>{usd(r.unrealizedPnlUsd, 0)}</td>
+                      <td className="px-3 py-2 text-right font-bold" style={{ color: pnlColor }}>{r.priceStatus === "fresh" ? usd(r.unrealizedPnlUsd, 0) : "—"}</td>
                       <td className="px-3 py-2 text-xs text-[var(--text-secondary)]">{r.reason ?? "—"}</td>
                     </tr>
                   );
@@ -336,12 +339,12 @@ export default function LoopPage() {
                     <td className="px-3 py-2 text-right">{r.daysHeld ?? "—"}</td>
                     <td className="px-3 py-2 text-right">{px(r.entry)}</td>
                     <td className="px-3 py-2 text-right" title={r.priceAsOfDate ? `EOD ${r.priceAsOfDate}` : undefined}>
-                      {px(r.last)}
+                      {r.priceStatus === "fresh" ? px(r.last) : r.priceStatus ?? "unknown"}
                     </td>
                     <td className="px-3 py-2 text-right" style={{ color: "var(--accent-bear)" }}>{px(r.stop)}</td>
                     <td className="px-3 py-2 text-right">{r.rank ?? "—"}</td>
                     <td className="px-3 py-2 text-right">—</td>
-                    <td className="px-3 py-2 text-right font-bold" style={{ color: pnlColor }}>{usd(r.unrealizedPnlUsd, 0)}</td>
+                    <td className="px-3 py-2 text-right font-bold" style={{ color: pnlColor }}>{r.priceStatus === "fresh" ? usd(r.unrealizedPnlUsd, 0) : "—"}</td>
                     <td className="px-3 py-2 text-xs">
                       {r.breakout && <span className="text-[10px] px-1 py-0.5 rounded bg-[var(--badge-bg)] text-[var(--accent-warning)] mr-1">DC55</span>}
                       {r.green && <span className="text-[10px] px-1 py-0.5 rounded bg-[var(--badge-bg)] text-[var(--accent-bull)] mr-1">VWAP</span>}
@@ -524,7 +527,7 @@ export default function LoopPage() {
               <th className="text-left px-3 py-2">TYPE</th>
               <th className="text-right px-3 py-2">SHARES</th>
               <th className="text-right px-3 py-2">LIMIT</th>
-              <th className="text-right px-3 py-2">RISK $</th>
+              <th className="text-right px-3 py-2">NOTIONAL $</th>
               <th className="text-left px-3 py-2">REASON</th>
             </tr>
           </thead>
