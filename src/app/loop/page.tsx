@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { chartTickerHref } from "@/components/charting-engine/modules";
 import { DeskPageHeader } from "@/components/ui/DeskPageHeader";
 import { MetricStrip } from "@/components/ui/MetricStrip";
 import { ModulePanel } from "@/components/ui/ModulePanel";
@@ -188,7 +189,7 @@ export default function LoopPage() {
   return (
     <div className="py-6">
       <DeskPageHeader
-        badge="PRODUCTION"
+        badge="PAPER BOOK"
         title="LOOP Terminal"
         subtitle="Donchian sleeve is the production paper book: prior-bar signals, 10 bp per side, sector caps. XS is the research watchlist sleeve."
       >
@@ -291,7 +292,7 @@ export default function LoopPage() {
                   return (
                     <tr key={r.ticker}>
                       <td className="px-3 py-2">
-                        <Link href={`/ticker/${r.ticker}`} className="font-bold hover:text-[var(--accent-info)]">{r.ticker}</Link>
+                        <Link href={chartTickerHref(r.ticker, "loop-positions")} className="font-bold hover:text-[var(--accent-info)]">{r.ticker}</Link>
                         <span className="text-[var(--text-muted)] ml-2 text-xs hidden lg:inline">{r.companyName}</span>
                       </td>
                       <td className="px-3 py-2 text-right">{r.shares}</td>
@@ -330,7 +331,7 @@ export default function LoopPage() {
                 return (
                   <tr key={r.ticker} className="border-b border-[var(--border)] hover:bg-[var(--surface-alt)]">
                     <td className="px-3 py-2">
-                      <Link href={`/ticker/${r.ticker}`} className="font-bold hover:text-[var(--accent-info)]">{r.ticker}</Link>
+                      <Link href={chartTickerHref(r.ticker, "loop-positions")} className="font-bold hover:text-[var(--accent-info)]">{r.ticker}</Link>
                       <span className="text-[var(--text-muted)] ml-2 text-xs hidden lg:inline">{r.companyName}</span>
                     </td>
                     <td className="px-3 py-2 font-bold" style={{ color: "var(--accent-bull)" }}>{r.side}</td>
@@ -496,7 +497,7 @@ export default function LoopPage() {
                   <tr key={j.id} className="border-b border-[var(--border)] hover:bg-[var(--surface-alt)]">
                     <td className="px-3 py-2 text-xs text-[var(--text-muted)]">{j.exitedAt ?? "—"}</td>
                     <td className="px-3 py-2 font-bold">
-                      <Link href={`/ticker/${j.ticker}`} className="hover:text-[var(--accent-info)]">{j.ticker}</Link>
+                      <Link href={chartTickerHref(j.ticker, "loop-positions")} className="hover:text-[var(--accent-info)]">{j.ticker}</Link>
                     </td>
                     <td className="px-3 py-2 text-right">{j.shares}</td>
                     <td className="px-3 py-2 text-right">{px(j.entry)}</td>
@@ -542,7 +543,7 @@ export default function LoopPage() {
                   <td className="px-3 py-2 text-xs text-[var(--text-muted)]">{o.createdAt ?? s?.asOfDate ?? "—"}</td>
                   <td className="px-3 py-2 font-bold" style={{ color: o.action === "BUY" ? "var(--accent-bull)" : "var(--accent-bear)" }}>{o.action}</td>
                   <td className="px-3 py-2 font-bold">
-                    <Link href={`/ticker/${o.ticker}`} className="hover:text-[var(--accent-info)]">{o.ticker}</Link>
+                    <Link href={chartTickerHref(o.ticker, "loop-orders")} className="hover:text-[var(--accent-info)]">{o.ticker}</Link>
                   </td>
                   <td className="px-3 py-2 text-xs">{o.type}</td>
                   <td className="px-3 py-2 text-right">{o.shares}</td>

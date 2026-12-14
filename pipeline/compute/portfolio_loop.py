@@ -447,6 +447,13 @@ def _run_portfolio_loop(sb, run) -> None:
     surviving_list = list(surviving.values())
     deployed = sum((p["last"] or 0) * p["shares"] for p in surviving_list)
     deployed_pct = deployed / EQUITY if EQUITY else 0
+    open_risk = sum(
+        float(p.get("risk_usd") or 0)
+        if p.get("risk_usd") is not None
+        else _open_risk_usd(float(p.get("entry") or 0), p.get("stop"), int(p.get("shares") or 0))
+        for p in surviving_list
+    )
+    open_risk_pct = open_risk / EQUITY if EQUITY else 0
 
     sector_count = defaultdict(int)
     for p in surviving_list:
@@ -496,7 +503,7 @@ def _run_portfolio_loop(sb, run) -> None:
         "asof_date": today.isoformat(),
         "equity": EQUITY,
         "deployed_pct": round(deployed_pct, 4),
-        "open_risk_pct": round(deployed_pct, 4),
+        "open_risk_pct": round(open_risk_pct, 4),
         "names": len(surviving_list),
         "posture": posture,
         "status": "OK",
@@ -551,6 +558,15 @@ def _run_portfolio_loop(sb, run) -> None:
     run.set_headline(headline)
 
 
+def _open_risk_usd(entry: float, stop: float | None, shares: int) -> float:
+    if stop is None or shares <= 0 or entry <= 0:
+        return 0.0
+    stop_f = float(stop)
+    if entry <= stop_f:
+        return 0.0
+    return max(0.0, (entry - stop_f) * shares)
+
+
 def _position_row(
     sym: str,
     u: dict,
@@ -565,6 +581,8 @@ def _position_row(
     reason: str,
 ) -> dict:
     rank_display = min(100, int(round(strength * 1000)))
+    stop_px = round(atr_stop, 2) if atr_stop is not None else None
+    risk = round(_open_risk_usd(price, stop_px, shares), 2)
     return {
         "symbol": sym,
         "run_id": run_id,
@@ -573,9 +591,9 @@ def _position_row(
         "shares": shares,
         "entry": round(price, 2),
         "last": round(price, 2),
-        "stop": round(atr_stop, 2) if atr_stop is not None else None,
+        "stop": stop_px,
         "n": None,
-        "risk_usd": None,
+        "risk_usd": risk if risk > 0 else None,
         "sector": u.get("sector") or "",
         "reason": reason,
         "rank": rank_display,

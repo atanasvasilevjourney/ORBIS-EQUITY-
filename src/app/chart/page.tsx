@@ -28,7 +28,7 @@ function Source({ id }: { id: ModuleId }) {
 export default function ChartPage() {
   const params = useSearchParams();
   const active = getModule(params.get("module"));
-  const basket = params.get("symbols");
+  const basket = params.get("symbols") ?? params.get("symbol");
   const drawer = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     drawer.current?.close();

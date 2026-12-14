@@ -33,8 +33,7 @@ export default function Ema200WatchlistPage() {
   const [deskOtherOpen, setDeskOtherOpen] = useState(false);
 
   const load = useCallback(async () => {
-    const hadData = data != null;
-    if (!hadData) setLoading(true);
+    setLoading(true);
     setError(false);
     try {
       const params = new URLSearchParams();
@@ -58,7 +57,7 @@ export default function Ema200WatchlistPage() {
     } finally {
       setLoading(false);
     }
-  }, [isFocusActive, symbolsParam, universeParam, data]);
+  }, [isFocusActive, symbolsParam, universeParam]);
 
   useEffect(() => {
     load();

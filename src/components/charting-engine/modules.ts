@@ -11,8 +11,12 @@ export const modules = [
 
 export function chartModuleHref(id: ModuleId, symbols: string | null): string {
   const query = new URLSearchParams({ module: id });
-  if (symbols !== null) query.set("symbols", symbols);
+  if (symbols !== null && symbols.trim()) query.set("symbols", symbols.trim().toUpperCase());
   return `/chart?${query}`;
+}
+
+export function chartTickerHref(ticker: string, module: ModuleId = "screener-tos") {
+  return chartModuleHref(module, ticker.trim().toUpperCase());
 }
 
 export type ModuleId = typeof modules[number]["id"];

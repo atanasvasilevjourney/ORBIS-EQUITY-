@@ -15,6 +15,8 @@ import type { EngineRow } from "./types";
 
 type Props<R extends EngineRow> = {
   rows: R[];
+  /** When `?symbols=` is set, pre-select the first matching row. */
+  linkedSymbols?: string[];
   loading: boolean;
   error: boolean;
   retry: () => void;
@@ -64,7 +66,7 @@ function SymbolList({ rows, selected, select }: { rows: EngineRow[]; selected: s
 }
 
 export function Workspace<R extends EngineRow>({
-  rows, loading, error, retry, listTitle, asOf, stale, filters, empty, detail, table,
+  rows, linkedSymbols = [], loading, error, retry, listTitle, asOf, stale, filters, empty, detail, table,
 }: Props<R>) {
   const { id } = getModule(useSearchParams().get("module"));
   const tos = id === "screener-tos";
@@ -85,6 +87,12 @@ export function Workspace<R extends EngineRow>({
     mq.addEventListener("change", sync);
     return () => mq.removeEventListener("change", sync);
   }, [key]);
+
+  useEffect(() => {
+    if (!linkedSymbols.length || !rows.length) return;
+    const preferred = linkedSymbols.find((sym) => rows.some((row) => row.id === sym));
+    if (preferred) setChosen(preferred);
+  }, [linkedSymbols, rows]);
 
   useEffect(() => {
     if (compact && mode === "chart") layout.current?.scrollIntoView({ block: "start" });
@@ -112,7 +120,10 @@ export function Workspace<R extends EngineRow>({
       {filters}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-terminal text-[11px] text-[var(--text-secondary)]">
         {!loading && !error && <>
-          <span>{rows.length} results{selected && ` · selected ${selected.symbol}`}</span>
+          <span>
+            {rows.length} results{selected && ` · selected ${selected.symbol}`}
+            {linkedSymbols.length > 0 && ` · linked ${linkedSymbols.join(",")}`}
+          </span>
           <span className={outdated ? "text-[var(--accent-warning)]" : ""}>
             {asOf ? `${outdated ? "Stale · " : ""}Snapshot ${asOf}` : "Snapshot date unavailable"}
             {!outdated && asOf && asOf < lastExpectedEodDate() && " · prior session"}
@@ -163,7 +174,9 @@ export function Workspace<R extends EngineRow>({
                         ? selected.sessionDate
                         : undefined
                     }
-                    showVolatilityStudy={id === "analysis" || id === "bias"}
+                    showVolatilityStudy={
+                      id === "analysis" || id === "bias" || id === "screener-tc2000" || id === "screener-tos"
+                    }
                   />
                 </div>
                 <Actions symbol={selected.symbol} key={selected.symbol} />
