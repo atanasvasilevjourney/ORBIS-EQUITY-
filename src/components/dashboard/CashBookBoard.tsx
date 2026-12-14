@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { chartTickerHref } from "@/components/charting-engine/modules";
 import { DeskWidget } from "@/components/ui/DeskWidget";
 import { barShare, formatPx, shortLabel } from "@/lib/rotationDesk";
 
@@ -53,7 +54,7 @@ export function CashBookBoard({
           return (
             <Link
               key={row.ticker}
-              href={`/ticker/${row.ticker}`}
+              href={chartTickerHref(row.ticker, "screener-tos")}
               onClick={() => onPick?.(row.ticker)}
               className="quote-card block overflow-hidden px-4 py-3.5 hover:bg-[var(--surface-alt)]"
               style={{ boxShadow: `inset 0 2px 0 0 ${accent}` }}

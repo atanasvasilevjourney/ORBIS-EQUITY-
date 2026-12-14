@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { chartTickerHref } from "@/components/charting-engine/modules";
 import { DeskWidget } from "@/components/ui/DeskWidget";
 import {
   barScale,
@@ -107,7 +108,7 @@ export function TapeScoreboard({
           return (
             <Link
               key={row.symbol}
-              href={`/ticker/${row.symbol}`}
+              href={chartTickerHref(row.symbol, "screener-tos")}
               className="quote-card block overflow-hidden px-4 py-3.5 hover:bg-[var(--surface-alt)]"
               style={{ boxShadow: `inset 0 2px 0 0 ${dot}` }}
             >
@@ -187,7 +188,7 @@ export function TapeScoreboard({
             return (
               <Link
                 key={row.symbol}
-                href={`/ticker/${row.symbol}`}
+                href={chartTickerHref(row.symbol, "screener-tos")}
                 className="inline-flex items-center gap-2 rounded-full px-2.5 py-1 text-[12px]"
                 style={{
                   boxShadow: lead ? "inset 0 0 0 1px var(--accent-bull)" : "inset 0 0 0 1px var(--panel-border)",

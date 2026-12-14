@@ -71,22 +71,53 @@ export function Workspace<R extends EngineRow>({
   const { id } = getModule(useSearchParams().get("module"));
   const tos = id === "screener-tos";
   const key = `iskrel:chart:${id}`;
+  const layoutKey = `iskrel:chart-layout:${id}`;
+  const intervalKey = `iskrel:chart-interval:${id}`;
   const [chosen, setChosen] = useState<string | null>(null);
-  const [interval, setInterval] = useState<"1d" | "5m">(id === "orb" ? "5m" : "1d");
+  const [interval, setIntervalState] = useState<"1d" | "5m">(id === "orb" ? "5m" : "1d");
   const [mode, setMode] = useState<DeskLayoutMode>("split");
   const [compact, setCompact] = useState(false);
   const layout = useRef<HTMLDivElement>(null);
   useEffect(() => {
     try { setChosen(sessionStorage.getItem(key)); } catch { /* storage is optional */ }
+    try {
+      const savedTf = sessionStorage.getItem(intervalKey);
+      if (savedTf === "1d" || savedTf === "5m") setIntervalState(savedTf);
+      else setIntervalState(id === "orb" ? "5m" : "1d");
+    } catch {
+      setIntervalState(id === "orb" ? "5m" : "1d");
+    }
     const mq = matchMedia("(max-width: 1023px)");
     const sync = () => {
-      setCompact(mq.matches);
-      setMode(mq.matches ? "list" : "split");
+      const mobile = mq.matches;
+      setCompact(mobile);
+      if (mobile) {
+        setMode("list");
+        return;
+      }
+      try {
+        const saved = sessionStorage.getItem(layoutKey) as DeskLayoutMode | null;
+        setMode(saved === "list" || saved === "split" || saved === "chart" ? saved : "split");
+      } catch {
+        setMode("split");
+      }
     };
     sync();
     mq.addEventListener("change", sync);
     return () => mq.removeEventListener("change", sync);
-  }, [key]);
+  }, [key, id, layoutKey, intervalKey]);
+
+  const setInterval = (tf: "1d" | "5m") => {
+    setIntervalState(tf);
+    try { sessionStorage.setItem(intervalKey, tf); } catch { /* storage is optional */ }
+  };
+  const onModeChange = (next: DeskLayoutMode) => {
+    const resolved = compact && next === "split" ? "list" : next;
+    setMode(resolved);
+    if (!compact) {
+      try { sessionStorage.setItem(layoutKey, resolved); } catch { /* storage is optional */ }
+    }
+  };
 
   useEffect(() => {
     if (!linkedSymbols.length || !rows.length) return;
@@ -107,7 +138,7 @@ export function Workspace<R extends EngineRow>({
   const select = (rowId: string) => {
     setChosen(rowId);
     try { sessionStorage.setItem(key, rowId); } catch { /* storage is optional */ }
-    if (compact) setMode("chart");
+    if (compact) onModeChange("chart");
   };
   useWatchlistKeyboard({
     symbols: rows.map(row => row.id), selected: selected?.id ?? null, onSelect: select,
@@ -147,7 +178,7 @@ export function Workspace<R extends EngineRow>({
         <>
           <div ref={layout} className="scroll-mt-16">
           <DeskSplitLayout
-            mode={mode} compact={compact} onModeChange={next => setMode(compact && next === "split" ? "list" : next)}
+            mode={mode} compact={compact} onModeChange={onModeChange}
             listTitle={listTitle}
             chartTitle={
               interval === "5m"

@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { chartTickerHref } from "@/components/charting-engine/modules";
 import { ModulePanel } from "@/components/ui/ModulePanel";
 import type { BriefNewsItem } from "@/lib/briefNews";
 
@@ -89,7 +90,7 @@ export function BriefNews({
                     {body}
                   </a>
                 ) : item.ticker ? (
-                  <Link href={`/ticker/${item.ticker}`} className="block hover:opacity-80">
+                  <Link href={chartTickerHref(item.ticker, "analysis")} className="block hover:opacity-80">
                     {body}
                   </Link>
                 ) : (

@@ -12,6 +12,7 @@ import { MarketRotationTracker } from "@/components/dashboard/MarketRotationTrac
 import { BriefNews } from "@/components/dashboard/BriefNews";
 import { TapeScoreboard, type ScoreboardName } from "@/components/dashboard/TapeScoreboard";
 import { ChipLink, StatPill } from "@/components/ui/ChipLink";
+import { chartTickerHref } from "@/components/charting-engine/modules";
 import type { BriefNewsItem } from "@/lib/briefNews";
 
 type DashData = {
@@ -494,7 +495,7 @@ export default function Home() {
         <ModulePanel title="WATCHLIST MOVERS" badge="HOT" accent="var(--module-1)" source="MODULE 1">
           <div className="flex flex-wrap gap-2">
             {d!.watchlistMovers.map((m) => (
-              <ChipLink key={m.symbol} href={`/ticker/${m.symbol}`}>
+              <ChipLink key={m.symbol} href={chartTickerHref(m.symbol, "screener-tos")}>
                 <span className="font-bold">{m.symbol}</span>
                 <span className="text-[var(--text-muted)]">I {m.orbisScore ?? "—"}</span>
                 <span style={{ color: "var(--accent-bull)" }}>

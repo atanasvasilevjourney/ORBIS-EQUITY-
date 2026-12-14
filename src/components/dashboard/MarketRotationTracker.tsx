@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { chartTickerHref } from "@/components/charting-engine/modules";
 import { DeskWidget } from "@/components/ui/DeskWidget";
 import {
   barScale,
@@ -73,7 +74,7 @@ function QuoteCard({ quote }: { quote: RotationQuote }) {
   const tone = moveTone(quote.dayPct);
   const dot = DOT[quote.symbol] ?? "var(--accent-info)";
   return (
-    <Link href={`/ticker/${quote.symbol}`} className="quote-card block px-4 py-3.5 hover:bg-[var(--surface-alt)]">
+    <Link href={chartTickerHref(quote.symbol, "screener-tos")} className="quote-card block px-4 py-3.5 hover:bg-[var(--surface-alt)]">
       <div className="flex items-center gap-2 text-[11px] font-semibold tracking-wide" style={{ color: dot }}>
         <span className="h-1.5 w-1.5 rounded-full" style={{ background: dot }} aria-hidden />
         {quote.symbol}
@@ -218,8 +219,8 @@ export function MarketRotationTracker({
       title="Market Rotation Tracker"
       menu={[
         { href: "/rotate", label: "Open rotation desk" },
-        { href: "/ticker/QQQ", label: "QQQ chart" },
-        { href: "/ticker/IWM", label: "IWM chart" },
+        { href: chartTickerHref("QQQ", "screener-tos"), label: "QQQ chart" },
+        { href: chartTickerHref("IWM", "screener-tos"), label: "IWM chart" },
       ]}
       footer={
         <>
@@ -308,7 +309,7 @@ export function MarketRotationTracker({
             return (
               <Link
                 key={quote.symbol}
-                href={`/ticker/${quote.symbol}`}
+                href={chartTickerHref(quote.symbol, "screener-tos")}
                 className="rounded-full border border-[var(--panel-border)] px-2.5 py-1 text-[11px] text-[var(--text-secondary)] hover:bg-[var(--surface-alt)]"
               >
                 <span className="font-semibold text-[var(--text-primary)]">{quote.symbol}</span>{" "}
