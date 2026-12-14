@@ -17,7 +17,7 @@ export function DeskSymbolChip({ symbol, onRemove, accent = "var(--accent-desk)"
       style={{ borderColor: `color-mix(in srgb, ${accent} 45%, var(--panel-border))` }}
     >
       <Link
-        href={`/ticker/${symbol}`}
+        href={`/chart?module=screener-tos&symbols=${encodeURIComponent(symbol)}`}
         className="font-semibold hover:underline"
         style={{ color: accent }}
       >

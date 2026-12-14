@@ -34,7 +34,14 @@ export function useFocusUniverse() {
   useEffect(() => {
     sync();
     window.addEventListener(FOCUS_UNIVERSE_CHANGED, sync);
-    return () => window.removeEventListener(FOCUS_UNIVERSE_CHANGED, sync);
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === "orbis-focus-universe" || e.key === "orbis-universe-desk") sync();
+    };
+    window.addEventListener("storage", onStorage);
+    return () => {
+      window.removeEventListener(FOCUS_UNIVERSE_CHANGED, sync);
+      window.removeEventListener("storage", onStorage);
+    };
   }, [sync]);
 
   const setMode = useCallback((m: UniverseMode) => {

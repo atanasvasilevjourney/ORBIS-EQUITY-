@@ -106,7 +106,7 @@ export function Ema200WatchTable({ rows, emptyDetail }: { rows: Ema200TableRow[]
             >
               <td className="px-3 py-2">
                 <Link
-                  href={`/ticker/${r.symbol}?swing=1`}
+                  href={`/chart?module=screener-tos&symbols=${encodeURIComponent(r.symbol)}`}
                   className="text-[var(--accent-info)] hover:underline"
                   title="Open daily chart with EMA ribbon"
                 >
@@ -145,7 +145,7 @@ export function Ema200WatchTable({ rows, emptyDetail }: { rows: Ema200TableRow[]
                 {r.ema200High != null ? ` / ${r.ema200High.toFixed(2)}` : ""}
               </td>
               <td className="px-3 py-2 space-x-2">
-                <Link href={`/ticker/${r.symbol}?swing=1`} className="text-[10px] text-[var(--accent-info)] hover:underline">
+                <Link href={`/chart?module=screener-tos&symbols=${encodeURIComponent(r.symbol)}`} className="text-[10px] text-[var(--accent-info)] hover:underline">
                   CHART
                 </Link>
                 <a
