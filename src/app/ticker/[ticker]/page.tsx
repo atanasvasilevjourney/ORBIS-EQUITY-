@@ -12,6 +12,7 @@ import {
   type SwingEmaLines,
 } from "@/components/chart/TradingChart";
 import { recordRecentTicker } from "@/components/command/CommandPalette";
+import { chartTickerHref } from "@/components/charting-engine/modules";
 import { formatMarketCap } from "@/lib/marketCap";
 import { sessionMove } from "@/lib/rotationDesk";
 
@@ -555,6 +556,17 @@ export default function TickerPage() {
             </h1>
             {r && <BiasChip state={r.state} rank={r.quality_rank} entryTiming={r.entry_timing} />}
             {r && <AgreementDots signals={signals} />}
+            <span className="flex flex-wrap gap-2 text-[11px] font-terminal">
+              <Link href={chartTickerHref(ticker, "analysis")} className="text-[var(--accent-info)] hover:underline">
+                Charting Engine
+              </Link>
+              <Link href={chartTickerHref(ticker, "screener-tos")} className="text-[var(--accent-info)] hover:underline">
+                Trade desk
+              </Link>
+              <Link href={chartTickerHref(ticker, "loop-positions")} className="text-[var(--accent-info)] hover:underline">
+                Loop book
+              </Link>
+            </span>
             {f?.f_score != null && (
               <span className={`text-xs px-2 py-0.5 rounded font-terminal font-bold ${
                 f.f_score >= 7 ? "bg-[var(--badge-bg)] text-[var(--accent-bull)]"

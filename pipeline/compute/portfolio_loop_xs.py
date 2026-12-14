@@ -414,6 +414,17 @@ def _run(sb, run) -> None:
     surviving_list = list(surviving.values())
     deployed = sum((p["last"] or 0) * p["shares"] for p in surviving_list)
     deployed_pct = deployed / EQUITY if EQUITY else 0
+    open_risk_pct = (
+        sum(
+            float(p.get("risk_usd") or 0)
+            if p.get("risk_usd") is not None
+            else _open_risk_usd(float(p.get("entry") or 0), p.get("stop"), int(p.get("shares") or 0))
+            for p in surviving_list
+        )
+        / EQUITY
+        if EQUITY
+        else 0
+    )
 
     harness = {
         "sectorExposure": _sector_exposure(surviving_list, EQUITY),
@@ -448,7 +459,7 @@ def _run(sb, run) -> None:
         "asof_date": today.isoformat(),
         "equity": EQUITY,
         "deployed_pct": round(deployed_pct, 4),
-        "open_risk_pct": round(deployed_pct, 4),
+        "open_risk_pct": round(open_risk_pct, 4),
         "names": len(surviving_list),
         "posture": posture,
         "status": "OK",
@@ -507,6 +518,15 @@ def _hold_trail_stop(frame: pd.DataFrame | None, entry: float, opened: date | No
     return replay_wide_stop(entry, high.tolist(), close.tolist(), sma.tolist())
 
 
+def _open_risk_usd(entry: float, stop: float | None, shares: int) -> float:
+    if stop is None or shares <= 0 or entry <= 0:
+        return 0.0
+    stop_f = float(stop)
+    if entry <= stop_f:
+        return 0.0
+    return max(0.0, (entry - stop_f) * shares)
+
+
 def _book_row(
     sym: str,
     u: dict,
@@ -527,6 +547,7 @@ def _book_row(
     days_held = (today - (_parse_date(opened_s) or today)).days
     stored_stop = None if stop is None or stop <= 0 else round(float(stop), 2)
     stored_rs = None if rs_pct is None else round(float(rs_pct), 2)
+    risk = round(_open_risk_usd(entry, stored_stop, shares), 2)
     return {
         "symbol": sym,
         "run_id": run_id,
@@ -537,7 +558,7 @@ def _book_row(
         "last": round(last, 2),
         "stop": stored_stop,
         "n": stored_rs,
-        "risk_usd": None,
+        "risk_usd": risk if risk > 0 else None,
         "sector": u.get("sector") or pos.get("sector") or "",
         "reason": reason or pos.get("reason") or "",
         "rank": rank if rank is not None else pos.get("rank"),

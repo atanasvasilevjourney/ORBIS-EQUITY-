@@ -9,6 +9,7 @@ import {
   type OrbOrderModel,
   type OrbRowModel,
 } from "./sourceModels";
+import { filterRowsByLinked, useLinkedSymbolsParam } from "./linkedSymbols";
 
 type OrbEngineRow = EngineRow & OrbRowModel;
 
@@ -177,11 +178,12 @@ function OrbHeader({
 }
 
 export function OrbSource() {
+  const linkedSymbols = useLinkedSymbolsParam();
   const { data, loading, error, retry } = useDeskData<unknown>("/api/orb");
   const desk = useMemo(() => parseOrbPayload(data), [data]);
   const rows = useMemo<OrbEngineRow[]>(
     () =>
-      desk.rows.map((row) => ({
+      filterRowsByLinked(desk.rows, linkedSymbols).map((row) => ({
         ...row,
         primary: (
           <span
@@ -202,12 +204,13 @@ export function OrbSource() {
           </span>
         ),
       })),
-    [desk.rows]
+    [desk.rows, linkedSymbols]
   );
 
   return (
     <Workspace
       rows={rows}
+      linkedSymbols={linkedSymbols}
       loading={loading}
       error={error || (data !== null && desk.malformed)}
       retry={retry}

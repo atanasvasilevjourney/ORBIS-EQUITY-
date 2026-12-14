@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, useCallback } from "react";
-import { modules } from "@/components/charting-engine/modules";
+import { chartTickerHref, modules } from "@/components/charting-engine/modules";
 import { useRouter } from "next/navigation";
 import { addFocusSymbol, deskEma200Href, getFocusSymbols } from "@/lib/focusUniverse";
 
@@ -29,6 +29,13 @@ const STATIC_ITEMS: PaletteItem[] = [
   { id: "fund-screener", label: "Fundamental Screener", hint: "FSCR", href: "/fundamentals/screener", group: "Navigate" },
   { id: "health", label: "Health Sector", hint: "HC", href: "/health", group: "Navigate" },
   { id: "earnings", label: "Earnings & News", hint: "ERN", href: "/earnings-news", group: "Navigate" },
+  { id: "loop-terminal", label: "Loop · paper terminal", hint: "LOOP", href: "/loop", group: "Navigate" },
+  { id: "skew", label: "SKEW map", hint: "SKEW", href: "/skew", group: "Navigate" },
+  { id: "cash", label: "Cash book", hint: "CASH", href: "/cash", group: "Navigate" },
+  { id: "rotate", label: "Rotation desk", hint: "ROT", href: "/rotate", group: "Navigate" },
+  { id: "quantropy", label: "Quantropy", hint: "QNT", href: "/quantropy", group: "Navigate" },
+  { id: "status", label: "System status", hint: "SYS", href: "/status", group: "Navigate" },
+  { id: "trend-band", label: "Trend band pullback", hint: "TB", href: "/trend-band", group: "Navigate" },
 ];
 
 type SearchHit = { symbol: string; name: string };
@@ -115,7 +122,7 @@ export function CommandPalette() {
       id: `t-${t}`,
       label: t,
       hint: "TICKER",
-      href: `/ticker/${t}`,
+      href: chartTickerHref(t, "screener-tos"),
       group: "Recent",
     }));
 
@@ -145,9 +152,9 @@ export function CommandPalette() {
       const onList = getFocusSymbols().includes(sym);
       symbolActions.push({
         id: `chart-${sym}`,
-        label: `Open chart · ${sym}`,
+        label: `Charting Engine · ${sym}`,
         hint: "CHART",
-        href: `/ticker/${sym}`,
+        href: chartTickerHref(sym, "screener-tos"),
         group: "Symbol",
       });
       if (!onList) {
@@ -178,7 +185,7 @@ export function CommandPalette() {
               id: `go-${q}`,
               label: `Open ${q}`,
               hint: "GO",
-              href: `/ticker/${q}`,
+              href: chartTickerHref(q, "screener-tos"),
               group: "Ticker",
             },
           ]

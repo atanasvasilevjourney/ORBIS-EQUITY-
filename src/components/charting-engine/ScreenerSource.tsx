@@ -112,8 +112,9 @@ function MarketBrief({ data }: { data: Summary }) {
 export function ScreenerSource({ isTos }: { isTos: boolean }) {
   const focus = useFocusUniverse();
   const linked = useSearchParams().get("symbols");
+  const linkedSymbols = linked !== null ? parseSymbolsQueryParam(linked) : [];
   const isWatchlist = linked !== null || focus.isWatchlist;
-  const symbolsParam = linked !== null ? parseSymbolsQueryParam(linked).join(",") : focus.symbolsParam;
+  const symbolsParam = linked !== null ? linkedSymbols.join(",") : focus.symbolsParam;
   const [filters, setFilters] = useState<FilterState>({ direction: "all", region: "all", minDay: 0 });
   const params = new URLSearchParams({ limit: "1000" });
   if (isWatchlist) {
@@ -162,6 +163,7 @@ export function ScreenerSource({ isTos }: { isTos: boolean }) {
   return (
     <Workspace
       rows={sorted.map(quote => ({ id: quote.symbol, symbol: quote.symbol, companyName: quote.companyName, quote, primary: null }))}
+      linkedSymbols={linkedSymbols}
       loading={scan.loading} error={scan.error || (scan.data !== null && !valid)}
       retry={() => { scan.retry(); summary.retry(); }} listTitle={isTos ? "MARKETWATCH" : "WATCHLIST · SCAN"}
       asOf={summary.data?.asOfDate} stale={summary.data?.stale} filters={controls}

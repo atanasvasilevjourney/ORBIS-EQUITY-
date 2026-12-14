@@ -52,7 +52,6 @@ type NameRow = {
   composite_score: number | null;
   f_score: number | null;
   pe_ratio: number | null;
-  spark: unknown;
 };
 
 function mapName(r: NameRow) {
@@ -88,7 +87,6 @@ function mapName(r: NameRow) {
     compositeScore: r.composite_score,
     fScore: r.f_score,
     pe: r.pe_ratio,
-    spark: r.spark,
   };
 }
 
@@ -125,7 +123,7 @@ export async function GET() {
       `symbol, run_id, company_name, last_px, sma50, sma100, sma200, ema20, ema50, ema100,
        macd, rsi, lr_m, lr_code, lr_desc, mavg_long_code, mavg_long_desc, mavg_mid_code,
        mavg_mid_desc, dt_code, dt_desc, macd_code, macd_desc, rsi_code, rsi_desc, vote,
-       buy_count, sell_count, hold_count, composite_score, f_score, pe_ratio, spark`
+       buy_count, sell_count, hold_count, composite_score, f_score, pe_ratio`
     );
     const names = rows
       .filter((r) => r.run_id === latest.run_id && eligible.has(r.symbol))

@@ -12,6 +12,7 @@ import {
   type LoopSignalModel,
   type LoopSignalSort,
 } from "./sourceModels";
+import { filterRowsByLinked, useLinkedSymbolsParam } from "./linkedSymbols";
 
 type ModuleId = "loop-positions" | "loop-orders" | "loop-signals";
 type Sleeve = "donchian" | "xs";
@@ -258,6 +259,7 @@ function Summary({
 }
 
 export function LoopSource({ moduleId }: { moduleId: ModuleId }) {
+  const linkedSymbols = useLinkedSymbolsParam();
   const { data, loading, error, retry } = useDeskData<unknown>("/api/loop");
   const [sleeve, setSleeve] = useState<Sleeve>("donchian");
   const [signalSort, setSignalSort] = useState<LoopSignalSort>("score");
@@ -350,6 +352,10 @@ export function LoopSource({ moduleId }: { moduleId: ModuleId }) {
       source: signal,
     }));
   }, [desk, moduleId, signalSort, sleeve]);
+  const displayRows = useMemo(
+    () => filterRowsByLinked(rows, linkedSymbols),
+    [rows, linkedSymbols],
+  );
 
   const title =
     moduleId === "loop-positions"
@@ -416,7 +422,8 @@ export function LoopSource({ moduleId }: { moduleId: ModuleId }) {
 
   return (
     <Workspace
-      rows={rows}
+      rows={displayRows}
+      linkedSymbols={linkedSymbols}
       loading={loading}
       error={error || (data !== null && sectionError)}
       retry={retry}

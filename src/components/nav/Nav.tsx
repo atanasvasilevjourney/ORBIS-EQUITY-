@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { ThemeToggle } from "@/components/cards/ThemeToggle";
+import { chartTickerHref } from "@/components/charting-engine/modules";
 
 const NAV_PRIMARY = [
   { href: "/", label: "COCKPIT", title: "Market cockpit" },
@@ -45,7 +46,7 @@ export function Nav() {
     e.preventDefault();
     const ticker = search.trim().toUpperCase();
     if (ticker) {
-      router.push(`/ticker/${ticker}`);
+      router.push(chartTickerHref(ticker, "screener-tos"));
       setSearch("");
     }
   };

@@ -58,6 +58,14 @@ test("module switches preserve selection, request the correct timeframe and flag
   expect(errors).toEqual([]);
 });
 
+test("linked symbols narrow research modules to the basket", async ({ page }) => {
+  await desks(page);
+  await page.goto("/chart?module=analysis&symbols=AAPL");
+  await expect(page.getByText(/linked AAPL/)).toBeVisible();
+  await expect(page.getByText(/selected AAPL/)).toBeVisible();
+  await expect(page.getByRole("button", { name: /Select MSFT/ })).toHaveCount(0);
+});
+
 test("analysis chart shows ATR% volatility pane with SMA and MACD", async ({ page }) => {
   const volCandles = Array.from({ length: 50 }, (_, i) => {
     const d = new Date("2024-01-02T12:00:00Z");

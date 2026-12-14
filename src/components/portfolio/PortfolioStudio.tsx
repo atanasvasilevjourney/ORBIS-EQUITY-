@@ -384,11 +384,11 @@ export function PortfolioStudio() {
 
         <aside className="pf-card h-fit xl:sticky xl:top-20">
           <div className="flex items-center justify-between">
-            <h2 className="text-lg font-semibold">Live metrics</h2>
+            <h2 className="text-lg font-semibold">Simulated metrics</h2>
             <span className="pf-kicker">{windowId}</span>
           </div>
           <dl className="mt-3 divide-y divide-[var(--border)]">
-            <Metric label="Historical return" value={pct(snap.kpis.annReturn)} className={tone(snap.kpis.annReturn)} />
+            <Metric label="Simulated CAGR (seeded path)" value={pct(snap.kpis.annReturn)} className={tone(snap.kpis.annReturn)} />
             <Metric label="Volatility" value={pct(snap.kpis.vol, 1, false)} />
             <Metric label="Sharpe ratio" value={num(snap.kpis.sharpe)} />
             <Metric label="Max drawdown" value={pct(snap.kpis.maxDd)} className="text-[var(--accent-bear)]" />
@@ -467,10 +467,10 @@ export function PortfolioStudio() {
         <StackedWeights rows={snap.weights} />
       </Card>
 
-      <Card title="Portfolio KPIs" hint="Same window as the growth chart. Sharpe uses a 2% risk-free rate.">
+      <Card title="Portfolio KPIs" hint="Synthetic seeded path — same window as the growth chart. Sharpe uses a 2% risk-free rate.">
         <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-2">
-          <Kpi label="Value of $10,000" value={usd(snap.kpis.value)} className={tone(snap.kpis.value - 10000)} />
-          <Kpi label="Historical return" value={pct(snap.kpis.annReturn)} className={tone(snap.kpis.annReturn)} />
+          <Kpi label="Simulated $10,000" value={usd(snap.kpis.value)} className={tone(snap.kpis.value - 10000)} />
+          <Kpi label="Simulated CAGR" value={pct(snap.kpis.annReturn)} className={tone(snap.kpis.annReturn)} />
           <Kpi label="Volatility" value={pct(snap.kpis.vol, 1, false)} />
           <Kpi label="Beta" value={num(snap.kpis.beta)} />
           <Kpi label="Max drawdown" value={pct(snap.kpis.maxDd)} className="text-[var(--accent-bear)]" />

@@ -17,6 +17,7 @@ import {
   type AnalysisName,
   type BiasName,
 } from "./researchAdapters";
+import { filterNamesByLinked, useLinkedSymbolsParam } from "./linkedSymbols";
 
 type ModuleId = "analysis" | "bias";
 type BiasWorkspaceRow = EngineRow & { research: BiasName };
@@ -217,9 +218,14 @@ function AnalysisDetail({ name }: { name: AnalysisName }) {
 }
 
 function BiasSource() {
+  const linkedSymbols = useLinkedSymbolsParam();
   const { data, loading, error, retry } = useDeskData<unknown>("/api/bias");
   const [side, setSide] = useState<"LONG" | "ALL">("LONG");
-  const desk = useMemo(() => readBiasDesk(data), [data]);
+  const desk = useMemo(() => {
+    const parsed = readBiasDesk(data);
+    if (!parsed || !linkedSymbols.length) return parsed;
+    return { ...parsed, names: filterNamesByLinked(parsed.names, linkedSymbols) };
+  }, [data, linkedSymbols]);
   const rows = useMemo<BiasWorkspaceRow[]>(() => {
     if (!desk) return [];
     return buildBiasRows(desk, side).map((row) => ({
@@ -261,6 +267,7 @@ function BiasSource() {
   return (
     <Workspace<BiasWorkspaceRow>
       rows={rows}
+      linkedSymbols={linkedSymbols}
       loading={loading}
       error={error || malformed}
       retry={retry}
@@ -275,10 +282,15 @@ function BiasSource() {
 }
 
 function AnalysisSource() {
+  const linkedSymbols = useLinkedSymbolsParam();
   const { data, loading, error, retry } = useDeskData<unknown>("/api/analysis");
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState<AnalysisSort>("composite");
-  const desk = useMemo(() => readAnalysisDesk(data), [data]);
+  const desk = useMemo(() => {
+    const parsed = readAnalysisDesk(data);
+    if (!parsed || !linkedSymbols.length) return parsed;
+    return { ...parsed, names: filterNamesByLinked(parsed.names, linkedSymbols) };
+  }, [data, linkedSymbols]);
   const rows = useMemo<AnalysisWorkspaceRow[]>(() => {
     if (!desk) return [];
     return buildAnalysisRows(desk, search, sort).map((row) => ({
@@ -327,6 +339,7 @@ function AnalysisSource() {
   return (
     <Workspace<AnalysisWorkspaceRow>
       rows={rows}
+      linkedSymbols={linkedSymbols}
       loading={loading}
       error={error || malformed}
       retry={retry}

@@ -88,7 +88,7 @@ export function ScoreboardRow({
             <span className="text-[10px] px-1.5 py-0.5 rounded bg-[var(--badge-bg)] text-[var(--text-muted)] font-terminal w-fit">
               No radar yet
             </span>
-            <Link href={`/ticker/${row.symbol}`} className="text-[10px] text-[var(--accent-info)] hover:underline">
+            <Link href={`/chart?module=screener-tos&symbols=${encodeURIComponent(row.symbol)}`} className="text-[10px] text-[var(--accent-info)] hover:underline">
               Chart →
             </Link>
           </div>
