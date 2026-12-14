@@ -74,7 +74,7 @@ const SCREENER_SORT_LABELS: Record<ScreenerSortKey, string> = {
   symbol: "Ticker",
   orbisScore: "Iskrel",
   dayPct: "Day %",
-  relVolume: "Rel vol",
+  relVolume: "EWMAC",
   pctFromHigh: "Off high",
   rank: "Rank",
   sector: "Sector",
@@ -179,7 +179,7 @@ export function ScreenerSource({ isTos }: { isTos: boolean }) {
                 </> : <SortableTh columnKey="price" label="LAST" levels={levels} align="right" onSort={onHeaderClick} />}
                 <SortableTh columnKey="dayPct" label="DAY" levels={levels} align="right" onSort={onHeaderClick} />
                 {full && <>
-                  <SortableTh columnKey="relVolume" label="REL VOL" levels={levels} align="right" onSort={onHeaderClick} />
+                  <SortableTh columnKey="relVolume" label="EWMAC" levels={levels} align="right" onSort={onHeaderClick} />
                   <SortableTh columnKey="pctFromHigh" label="OFF HIGH" levels={levels} align="right" onSort={onHeaderClick} />
                   <SortableTh columnKey="sector" label="SECTOR" levels={levels} onSort={onHeaderClick} />
                   <SortableTh columnKey="price" label="LAST" levels={levels} align="right" onSort={onHeaderClick} />
@@ -190,7 +190,7 @@ export function ScreenerSource({ isTos }: { isTos: boolean }) {
             <tbody>
               {sorted.map(r => {
                 if (full) return <ScoreboardRow key={r.symbol} row={r} selected={id === r.symbol} onSelect={select} />;
-                const day = r.dayPct ?? r.zMom;
+                const day = r.dayPct;
                 return (
                   <tr key={r.symbol} onClick={() => select(r.symbol)} aria-selected={id === r.symbol}
                     className="cursor-pointer aria-selected:bg-[color-mix(in_srgb,var(--accent-info)_10%,transparent)] aria-selected:shadow-[inset_3px_0_var(--accent-info)]">

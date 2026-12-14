@@ -60,7 +60,7 @@ export function ScoreboardRow({
   onSelect?: (symbol: string) => void;
 }) {
   const noRadar = row.hasTrendRadar === false;
-  const dayPct = row.dayPct ?? row.zMom;
+  const dayPct = row.dayPct;
   const relVol = row.relVolume ?? row.fEwmac;
   const offHigh = row.pctFromHigh ?? (row.z52 == null ? null : row.z52 * 100);
   const sectorLabel = row.sector || "—";
@@ -103,7 +103,7 @@ export function ScoreboardRow({
         {formatSigned(dayPct, 1, "%")}
       </td>
       <td className="px-3 py-2.5 text-right font-terminal text-xs" style={{ color: relVol == null ? "" : relVol >= 5 ? "var(--accent-bull)" : relVol >= 2 ? "var(--accent-warning)" : "" }}>
-        {!noRadar && relVol != null ? `${relVol.toFixed(1)}×` : "—"}
+        {!noRadar && relVol != null ? relVol.toFixed(2) : "—"}
       </td>
       <td className="px-3 py-2.5 text-right font-terminal text-xs" style={{ color: offHigh != null && offHigh >= -1 ? "var(--accent-bull)" : "" }}>
         {noRadar ? "—" : formatSigned(offHigh, 1, "%")}

@@ -76,15 +76,10 @@ export function buildScreenerRow(
     entryTiming: r.entry_timing ?? null,
     convergence: r.convergence_count,
     stateChangedAt: r.state_changed_at,
-    dayPct: dayFromTape ?? r.z_mom,
-    dayPctSource:
-      dayFromTape != null
-        ? ("session_close" as const)
-        : r.z_mom != null
-          ? ("trend_radar" as const)
-          : null,
+    dayPct: dayFromTape,
+    dayPctSource: dayFromTape != null ? ("session_close" as const) : null,
     relVolume: r.f_ewmac,
-    relVolumeNote: "Relative share volume (today vs 50d average), not options flow.",
+    relVolumeNote: "Trend EWMAC forecast (Carver-style), not share-volume multiple.",
     pctFromHigh: r.z_52 == null ? null : r.z_52 * 100,
     price: refreshed.price,
     priceAsOf: refreshed.priceAsOf,

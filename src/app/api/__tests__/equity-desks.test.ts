@@ -3,10 +3,33 @@ import { createMockSupabase } from "./helpers/mockSupabase";
 import { lastExpectedEodDate, previousTradingDayIso } from "@/lib/freshness";
 
 const mockCreateServerClient = vi.fn();
+const sessionQuoteMocks = vi.hoisted(() => new Map<string, { dayPct: number }>());
 
 vi.mock("@/lib/supabase/server", () => ({
   createServerClient: () => mockCreateServerClient(),
 }));
+
+vi.mock("@/lib/sessionQuotes", async () => {
+  const actual = await vi.importActual<typeof import("@/lib/sessionQuotes")>("@/lib/sessionQuotes");
+  return {
+    ...actual,
+    fetchSessionQuotes: async (_sb: unknown, symbols: string[]) => {
+      const m = new Map();
+      for (const symbol of symbols) {
+        const patch = sessionQuoteMocks.get(symbol);
+        if (!patch) continue;
+        m.set(symbol, {
+          last: 100,
+          dayPct: patch.dayPct,
+          asOf: lastExpectedEodDate(),
+          stale: false,
+          volume: null,
+        });
+      }
+      return m;
+    },
+  };
+});
 
 vi.mock("@/lib/liteDeskApi", () => ({
   fetchLitePrices: async () => [
@@ -746,6 +769,9 @@ describe("GET /api/dashboard", () => {
         }),
       })
     );
+    sessionQuoteMocks.clear();
+    sessionQuoteMocks.set("AAPL", { dayPct: 1.2 });
+    sessionQuoteMocks.set("XOM", { dayPct: -0.4 });
     const { GET } = await import("../dashboard/route");
     const res = await GET();
     const body = await res.json();

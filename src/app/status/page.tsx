@@ -27,7 +27,9 @@ export default async function StatusPage() {
       >
         <div className="text-xs text-[var(--text-muted)] tracking-widest">FRESHNESS GATE</div>
         <div className="mt-1" style={{ color: f.signalsSuppressed ? "var(--accent-bear)" : "var(--accent-bull)" }}>
-          {f.signalsSuppressed ? "STALE — BUY/SELL signals suppressed site-wide" : "OK — signals allowed"}
+          {f.signalsSuppressed
+            ? "STALE — brief/price gate suppresses actionable signals on gated desks"
+            : "OK — brief and EOD price date within policy (check each desk)"}
         </div>
         <div className="text-xs text-[var(--text-secondary)] mt-2">
           Prices: {s.pricesAsOf ?? "—"} · Daily brief: {s.dailyBriefAsOf ?? "—"} · LOOP engine: {s.loopAsOf ?? "—"}

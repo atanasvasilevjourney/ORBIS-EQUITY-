@@ -21,11 +21,7 @@ export type DeskOrder = { action?: string | null; type?: string | null; reason?:
 
 export function gateOrders<T extends DeskOrder>(orders: T[], suppressed: boolean): T[] {
   if (!suppressed) return orders;
-  return orders.map((o) => ({
-    ...o,
-    action: gateAction(o.action ?? null, true),
-    reason: o.reason ? `[STALE] ${o.reason}` : "[STALE] Signals suppressed — data older than 1 trading day",
-  }));
+  return [];
 }
 
 export function staleHeadline(headline: string | null | undefined, suppressed: boolean): string | null {

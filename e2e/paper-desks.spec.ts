@@ -13,6 +13,12 @@ const PAPER_DESKS = [
   "/status",
 ];
 
+const CHART_REDIRECTS: Record<string, RegExp> = {
+  "/analysis": /module=analysis/,
+  "/bias": /module=bias/,
+  "/orb": /module=orb/,
+};
+
 for (const path of PAPER_DESKS) {
   test(`paper desk ${path} renders`, async ({ page }) => {
     const errors: string[] = [];
@@ -20,7 +26,9 @@ for (const path of PAPER_DESKS) {
 
     const response = await page.goto(path);
     expect(response?.status()).toBeLessThan(500);
-    await expect(page.locator("nav")).toBeVisible();
+    const redirect = CHART_REDIRECTS[path];
+    if (redirect) await expect(page).toHaveURL(redirect);
+    await expect(page.getByRole("navigation").first()).toBeVisible();
     await expect(page.locator("main")).toBeVisible();
     expect(errors).toEqual([]);
   });

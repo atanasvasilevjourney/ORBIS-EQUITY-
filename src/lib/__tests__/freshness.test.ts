@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
+  capPlatformEodDate,
+  evaluateFreshness,
   isEodStale,
+  isSnapshotStale,
   lastExpectedEodDate,
+  nyCalendarDate,
   previousTradingDayIso,
 } from "@/lib/freshness";
 
@@ -37,5 +41,18 @@ describe("freshness", () => {
 
   it("missing asOf is stale", () => {
     expect(isEodStale(null)).toBe(true);
+  });
+
+  it("treats future and malformed snapshot dates as stale", () => {
+    const now = new Date("2026-12-12T12:00:00Z");
+    expect(isSnapshotStale("2099-01-01", now)).toBe(true);
+    expect(isSnapshotStale("unknown", now)).toBe(true);
+    expect(evaluateFreshness("2099-01-01", null, now).stale).toBe(true);
+  });
+
+  it("caps global platform EOD stamps to the expected session", () => {
+    const now = new Date("2026-12-12T12:00:00Z");
+    expect(capPlatformEodDate("2099-01-01", now)).toBe(lastExpectedEodDate(now));
+    expect(capPlatformEodDate(nyCalendarDate(now), now)).toBe(lastExpectedEodDate(now));
   });
 });

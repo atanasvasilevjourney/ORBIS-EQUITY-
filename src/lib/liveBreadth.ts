@@ -8,8 +8,13 @@ export function sessionDayPct(
   radar: RadarDayRow
 ): number | null {
   const quote = quotes.get(symbol);
-  if (quote?.dayPct != null && Number.isFinite(quote.dayPct)) return quote.dayPct;
-  if (radar.z_mom != null && Number.isFinite(radar.z_mom)) return radar.z_mom;
+  if (
+    quote?.dayPct != null &&
+    Number.isFinite(quote.dayPct) &&
+    quote.stale !== true
+  ) {
+    return quote.dayPct;
+  }
   return null;
 }
 

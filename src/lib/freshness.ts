@@ -84,7 +84,8 @@ export function evaluateFreshness(
   const expectedEodDate = lastExpectedEodDate(now);
   const minFreshDate = previousTradingDayIso(expectedEodDate);
   const stale =
-    isEodStale(asOfDate, now) || (priceAsOf ? isEodStale(priceAsOf, now) : false);
+    isSnapshotStale(asOfDate, now) ||
+    (priceAsOf ? isSnapshotStale(priceAsOf, now) : false);
   return {
     stale,
     signalsSuppressed: stale,
@@ -92,4 +93,18 @@ export function evaluateFreshness(
     minFreshDate,
     asOfDate: asOfDate?.slice(0, 10) ?? null,
   };
+}
+
+/** Ignore future or non-session prints when reading a single global EOD stamp. */
+export function capPlatformEodDate(
+  date: string | null | undefined,
+  now = new Date()
+): string | null {
+  if (!date) return null;
+  const d = date.slice(0, 10);
+  if (!isCalendarDate(d)) return null;
+  const expected = lastExpectedEodDate(now);
+  const ny = nyCalendarDate(now);
+  if (d > ny || d > expected) return expected;
+  return d;
 }
