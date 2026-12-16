@@ -266,6 +266,7 @@ Surfaced at `/cash` and `GET /api/cash` (`/perps` and `/api/perps` redirect for 
 
 ```bash
 python -m pipeline.compute.sync_cash_journal   # rebuild journal from orders
+PYTHONPATH=. python3 -m pipeline.research.cash_desk_backtest  # walk-forward on a 29-name Yahoo panel
 ```
 
 ## Beta rotation (which sectors are trending)
