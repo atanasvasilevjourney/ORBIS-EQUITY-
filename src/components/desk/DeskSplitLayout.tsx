@@ -105,7 +105,7 @@ export function DeskSplitLayout({
   if (mode === "chart") {
     return (
       <div className={compact ? "flex flex-col rounded-xl overflow-hidden border border-[var(--border)] bg-[var(--card-bg)]" : "fixed inset-0 z-[80] flex flex-col bg-[var(--surface)]"}
-        style={compact ? { height: "clamp(460px, 67dvh, 680px)" } : undefined}>
+        style={compact ? { height: "clamp(520px, 78dvh, 760px)" } : undefined}>
         {toolbar}
         <div className="flex-1 min-h-0 p-2 flex flex-col">{chart}</div>
       </div>

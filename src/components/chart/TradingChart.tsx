@@ -1,8 +1,14 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import type { IChartApi, ISeriesApi } from "lightweight-charts";
 import { useTheme } from "@/lib/theme/ThemeProvider";
 import { withAlpha } from "@/lib/chartColors";
+import {
+  chartCssVar,
+  chartInteractionOptions,
+  resolveChartColor,
+} from "@/lib/lightweightChartHost";
 
 export type Candle = {
   time: string | number;
@@ -58,19 +64,9 @@ type Props = {
   height?: number;
   /** Fired on crosshair move (TOS-style OHLC readout). */
   onCrosshairBar?: (bar: CrosshairBar | null) => void;
+  /** Called once when the chart instance is mounted (for pane sync). */
+  onChartReady?: (chart: IChartApi) => void;
 };
-
-function cssVar(name: string, fallback: string) {
-  if (typeof window === "undefined") return fallback;
-  const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-  return v || fallback;
-}
-
-function resolveColor(c: string) {
-  const m = c.match(/^var\((--[a-z0-9-]+)\)$/i);
-  if (m) return cssVar(m[1], c);
-  return c;
-}
 
 function levelsKey(levels: ChartLevel[]) {
   return levels
@@ -98,6 +94,19 @@ function priceLabel(value: number) {
   return Math.abs(value) < 1 ? value.toFixed(4) : value.toFixed(2);
 }
 
+function palette() {
+  return {
+    bull: chartCssVar("--accent-bull", "#00ff88"),
+    bear: chartCssVar("--accent-bear", "#ff3366"),
+    info: chartCssVar("--accent-info", "#00aaff"),
+    warn: chartCssVar("--accent-warning", "#ffaa00"),
+    violet: chartCssVar("--accent-violet", "#b388ff"),
+    text: chartCssVar("--text-secondary", "#9ca3af"),
+    grid: chartCssVar("--border", "#1e2733"),
+    bg: chartCssVar("--card-bg", "#0d1117"),
+  };
+}
+
 export function TradingChart({
   candles,
   sma,
@@ -108,19 +117,30 @@ export function TradingChart({
   segments,
   height = 420,
   onCrosshairBar,
+  onChartReady,
 }: Props) {
   const crosshairCbRef = useRef(onCrosshairBar);
   crosshairCbRef.current = onCrosshairBar;
+  const onChartReadyRef = useRef(onChartReady);
+  onChartReadyRef.current = onChartReady;
 
   const wrap = useRef<HTMLDivElement>(null);
-  const chartRef = useRef<ReturnType<typeof import("lightweight-charts").createChart> | null>(null);
-  const seriesRef = useRef<ReturnType<
-    ReturnType<typeof import("lightweight-charts").createChart>["addCandlestickSeries"]
-  > | null>(null);
+  const chartRef = useRef<IChartApi | null>(null);
+  const candleRef = useRef<ISeriesApi<"Candlestick"> | null>(null);
   const priceLinesRef = useRef<unknown[]>([]);
+  const overlayRefs = useRef<Record<string, ISeriesApi<"Line"> | ISeriesApi<"Histogram"> | null>>({});
   const { theme } = useTheme();
   const levelsSig = levelsKey(levels);
   const [chartReady, setChartReady] = useState(0);
+  const [legendCompact, setLegendCompact] = useState(false);
+
+  useEffect(() => {
+    const mq = matchMedia("(max-width: 639px)");
+    const sync = () => setLegendCompact(mq.matches);
+    sync();
+    mq.addEventListener("change", sync);
+    return () => mq.removeEventListener("change", sync);
+  }, []);
 
   useEffect(() => {
     const el = wrap.current;
@@ -129,10 +149,6 @@ export function TradingChart({
     let disposed = false;
     let ro: ResizeObserver | null = null;
     let raf = 0;
-    let ownedChart: ReturnType<typeof import("lightweight-charts").createChart> | null = null;
-    let ownedSeries: ReturnType<
-      ReturnType<typeof import("lightweight-charts").createChart>["addCandlestickSeries"]
-    > | null = null;
 
     const mount = async () => {
       const width = el.clientWidth;
@@ -141,55 +157,87 @@ export function TradingChart({
         return;
       }
 
-      const { createChart, ColorType, LineStyle, CrosshairMode } = await import("lightweight-charts");
+      const { createChart, ColorType, CrosshairMode } = await import("lightweight-charts");
       if (disposed || !wrap.current) return;
 
       chartRef.current?.remove();
       chartRef.current = null;
-      seriesRef.current = null;
+      candleRef.current = null;
+      overlayRefs.current = {};
       priceLinesRef.current = [];
 
-      const bull = cssVar("--accent-bull", "#00ff88");
-      const bear = cssVar("--accent-bear", "#ff3366");
-      const info = cssVar("--accent-info", "#00aaff");
-      const text = cssVar("--text-secondary", "#9ca3af");
-      const grid = cssVar("--border", "#1e2733");
-      const bg = cssVar("--card-bg", "#0d1117");
-
+      const colors = palette();
       const chart = createChart(el, {
         width: el.clientWidth,
         height,
+        ...chartInteractionOptions,
         layout: {
-          background: { type: ColorType.Solid, color: bg },
-          textColor: text,
+          background: { type: ColorType.Solid, color: colors.bg },
+          textColor: colors.text,
           fontFamily: "JetBrains Mono, monospace",
           fontSize: 11,
         },
         grid: {
-          vertLines: { color: grid },
-          horzLines: { color: grid },
+          vertLines: { color: colors.grid },
+          horzLines: { color: colors.grid },
         },
         crosshair: { mode: CrosshairMode.Normal },
-        rightPriceScale: { borderColor: grid },
+        rightPriceScale: { borderColor: colors.grid },
         timeScale: {
-          borderColor: grid,
+          borderColor: colors.grid,
           timeVisible: typeof candles[0].time === "number",
           secondsVisible: false,
         },
       });
       chartRef.current = chart;
-      ownedChart = chart;
 
       const candleSeries = chart.addCandlestickSeries({
-        upColor: bull,
-        downColor: bear,
-        borderUpColor: bull,
-        borderDownColor: bear,
-        wickUpColor: bull,
-        wickDownColor: bear,
+        upColor: colors.bull,
+        downColor: colors.bear,
+        borderUpColor: colors.bull,
+        borderDownColor: colors.bear,
+        wickUpColor: colors.bull,
+        wickDownColor: colors.bear,
       });
-      seriesRef.current = candleSeries;
-      ownedSeries = candleSeries;
+      candleRef.current = candleSeries;
+
+      onChartReadyRef.current?.(chart);
+      setChartReady((n) => n + 1);
+
+      const resize = () => {
+        if (!chartRef.current || !wrap.current) return;
+        const w = wrap.current.clientWidth;
+        const h = wrap.current.clientHeight || height;
+        if (w >= 8 && h >= 8) chartRef.current.resize(w, h);
+      };
+
+      ro = new ResizeObserver(resize);
+      ro.observe(el);
+      resize();
+    };
+
+    void mount();
+
+    return () => {
+      disposed = true;
+      if (raf) cancelAnimationFrame(raf);
+      ro?.disconnect();
+      chartRef.current?.remove();
+      chartRef.current = null;
+      candleRef.current = null;
+      overlayRefs.current = {};
+      priceLinesRef.current = [];
+    };
+  }, [candles.length >= 2 ? String(candles[0].time) : "", candles.at(-1)?.time]);
+
+  useEffect(() => {
+    const chart = chartRef.current;
+    const candleSeries = candleRef.current;
+    if (!chart || !candleSeries || candles.length < 2) return;
+
+    void (async () => {
+      const { LineStyle } = await import("lightweight-charts");
+      const colors = palette();
 
       candleSeries.setData(
         candles.map((c) => ({
@@ -201,151 +249,137 @@ export function TradingChart({
         }))
       );
 
+      const ensureLine = (key: string, opts: Parameters<IChartApi["addLineSeries"]>[0]) => {
+        let s = overlayRefs.current[key] as ISeriesApi<"Line"> | null;
+        if (!s) {
+          s = chart.addLineSeries({
+            ...opts,
+            priceLineVisible: false,
+            lastValueVisible: false,
+            title: "",
+          });
+          overlayRefs.current[key] = s;
+        }
+        return s;
+      };
+
+      const dropOverlay = (key: string) => {
+        const s = overlayRefs.current[key];
+        if (s) {
+          chart.removeSeries(s);
+          overlayRefs.current[key] = null;
+        }
+      };
+
       if (candles.some((c) => c.volume != null)) {
-        const vol = chart.addHistogramSeries({
-          priceFormat: { type: "volume" },
-          priceScaleId: "vol",
-        });
-        chart.priceScale("vol").applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
+        let vol = overlayRefs.current.vol as ISeriesApi<"Histogram"> | null;
+        if (!vol) {
+          vol = chart.addHistogramSeries({
+            priceFormat: { type: "volume" },
+            priceScaleId: "vol",
+          });
+          chart.priceScale("vol").applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
+          overlayRefs.current.vol = vol;
+        }
         vol.setData(
           candles.map((c) => ({
             time: c.time as never,
             value: c.volume ?? 0,
-            color: c.close >= c.open ? withAlpha(bull, 0.35) : withAlpha(bear, 0.35),
+            color: c.close >= c.open ? withAlpha(colors.bull, 0.35) : withAlpha(colors.bear, 0.35),
           }))
         );
+      } else {
+        dropOverlay("vol");
       }
 
-      if (sma && sma.some((v) => v != null)) {
-        const line = chart.addLineSeries({
-          color: info,
-          lineWidth: 1,
-          priceLineVisible: false,
-          lastValueVisible: false,
-          title: "",
-        });
-        line.setData(lineOverlayData(candles, sma));
-      }
+      if (sma?.some((v) => v != null)) {
+        ensureLine("sma", { color: colors.info, lineWidth: 1 }).setData(lineOverlayData(candles, sma));
+      } else dropOverlay("sma");
 
-      const warn = cssVar("--accent-warning", "#ffaa00");
-      const violet = cssVar("--accent-violet", "#b388ff");
       if (swing?.ema50?.some((v) => v != null)) {
-        const line = chart.addLineSeries({
-          color: warn,
-          lineWidth: 2,
-          priceLineVisible: false,
-          lastValueVisible: false,
-          title: "",
-        });
-        line.setData(lineOverlayData(candles, swing.ema50));
-      }
+        ensureLine("ema50", { color: colors.warn, lineWidth: 2 }).setData(lineOverlayData(candles, swing.ema50));
+      } else dropOverlay("ema50");
+
       if (swing?.ema49?.some((v) => v != null)) {
-        const line = chart.addLineSeries({
-          color: violet,
+        ensureLine("ema49", {
+          color: colors.violet,
           lineWidth: 1,
           lineStyle: LineStyle.Dotted,
-          priceLineVisible: false,
-          lastValueVisible: false,
-          title: "",
-        });
-        line.setData(lineOverlayData(candles, swing.ema49));
-      }
+        }).setData(lineOverlayData(candles, swing.ema49));
+      } else dropOverlay("ema49");
+
       if (swing?.ema200?.some((v) => v != null)) {
-        const line = chart.addLineSeries({
-          color: info,
-          lineWidth: 2,
-          priceLineVisible: false,
-          lastValueVisible: false,
-          title: "",
-        });
-        line.setData(lineOverlayData(candles, swing.ema200));
-      }
+        ensureLine("ema200", { color: colors.info, lineWidth: 2 }).setData(lineOverlayData(candles, swing.ema200));
+      } else dropOverlay("ema200");
+
       if (swing?.ema200High?.some((v) => v != null)) {
-        const line = chart.addLineSeries({
-          color: info,
+        ensureLine("ema200High", {
+          color: colors.info,
           lineWidth: 1,
           lineStyle: LineStyle.Dashed,
-          priceLineVisible: false,
-          lastValueVisible: false,
-          title: "",
-        });
-        line.setData(lineOverlayData(candles, swing.ema200High));
-      }
+        }).setData(lineOverlayData(candles, swing.ema200High));
+      } else dropOverlay("ema200High");
 
-      if (vwapSession && vwapSession.some((v) => v != null)) {
-        const line = chart.addLineSeries({
-          color: warn,
-          lineWidth: 2,
-          priceLineVisible: false,
-          lastValueVisible: false,
-          title: "",
-        });
-        line.setData(lineOverlayData(candles, vwapSession));
-      }
-      if (vwapAnchored && vwapAnchored.some((v) => v != null)) {
-        const line = chart.addLineSeries({
-          color: violet,
+      if (vwapSession?.some((v) => v != null)) {
+        ensureLine("vwap", { color: colors.warn, lineWidth: 2 }).setData(lineOverlayData(candles, vwapSession));
+      } else dropOverlay("vwap");
+
+      if (vwapAnchored?.some((v) => v != null)) {
+        ensureLine("avwap", {
+          color: colors.violet,
           lineWidth: 1,
           lineStyle: LineStyle.Dashed,
-          priceLineVisible: false,
-          lastValueVisible: false,
-          title: "",
-        });
-        line.setData(lineOverlayData(candles, vwapAnchored));
-      }
+        }).setData(lineOverlayData(candles, vwapAnchored));
+      } else dropOverlay("avwap");
 
-      for (const seg of segments ?? []) {
-        if (!seg.points?.length) continue;
-        const line = chart.addLineSeries({
-          color: resolveColor(seg.color),
+      for (const key of Object.keys(overlayRefs.current)) {
+        if (key.startsWith("seg:")) dropOverlay(key);
+      }
+      (segments ?? []).forEach((seg, idx) => {
+        if (!seg.points?.length) return;
+        const k = `seg:${idx}`;
+        const line = ensureLine(k, {
+          color: resolveChartColor(seg.color),
           lineWidth: 2,
           lineStyle: seg.dashed ? LineStyle.Dashed : LineStyle.Solid,
-          priceLineVisible: false,
-          lastValueVisible: false,
-          title: seg.title ?? "pattern",
         });
-        line.setData(
-          seg.points.map((p) => ({
-            time: p.time as never,
-            value: p.price,
-          }))
-        );
-      }
+        line.setData(seg.points.map((p: { time: string | number; price: number }) => ({ time: p.time as never, value: p.price })));
+      });
 
       chart.timeScale().fitContent();
-      setChartReady((n) => n + 1);
-
-      ro = new ResizeObserver(() => {
-        if (!chartRef.current || !wrap.current) return;
-        const w = wrap.current.clientWidth;
-        if (w >= 8) chartRef.current.resize(w, height);
-      });
-      ro.observe(el);
-    };
-
-    void mount();
-
-    return () => {
-      disposed = true;
-      if (raf) cancelAnimationFrame(raf);
-      ro?.disconnect();
-      if (ownedSeries && seriesRef.current === ownedSeries) {
-        for (const pl of priceLinesRef.current) {
-          ownedSeries.removePriceLine(pl as never);
-        }
-        priceLinesRef.current = [];
-        seriesRef.current = null;
-      }
-      if (ownedChart && chartRef.current === ownedChart) {
-        ownedChart.remove();
-        chartRef.current = null;
-      }
-    };
-  }, [candles, sma, swing, vwapSession, vwapAnchored, segments, height, theme]);
+    })();
+  }, [candles, sma, swing, vwapSession, vwapAnchored, segments, chartReady]);
 
   useEffect(() => {
     const chart = chartRef.current;
-    const series = seriesRef.current;
+    if (!chart) return;
+    const colors = palette();
+    chart.applyOptions({
+      layout: {
+        background: { color: colors.bg },
+        textColor: colors.text,
+      },
+      grid: {
+        vertLines: { color: colors.grid },
+        horzLines: { color: colors.grid },
+      },
+      rightPriceScale: { borderColor: colors.grid },
+      timeScale: { borderColor: colors.grid },
+    });
+  }, [theme]);
+
+  useEffect(() => {
+    const chart = chartRef.current;
+    const el = wrap.current;
+    if (!chart || !el) return;
+    const w = el.clientWidth;
+    const h = el.clientHeight || height;
+    if (w >= 8 && h >= 8) chart.resize(w, h);
+  }, [height]);
+
+  useEffect(() => {
+    const chart = chartRef.current;
+    const series = candleRef.current;
     if (!chart || !series || chartReady === 0 || !crosshairCbRef.current) return;
 
     const handler = (param: import("lightweight-charts").MouseEventParams) => {
@@ -378,13 +412,13 @@ export function TradingChart({
   }, [chartReady, candles]);
 
   useEffect(() => {
-    const series = seriesRef.current;
+    const series = candleRef.current;
     if (!series || candles.length < 2 || chartReady === 0) return;
     let disposed = false;
 
-    (async () => {
+    void (async () => {
       const { LineStyle } = await import("lightweight-charts");
-      if (disposed || seriesRef.current !== series) return;
+      if (disposed || candleRef.current !== series) return;
       for (const pl of priceLinesRef.current) {
         series.removePriceLine(pl as never);
       }
@@ -393,7 +427,7 @@ export function TradingChart({
       for (const lv of drawableLevels(levels)) {
         const line = series.createPriceLine({
           price: lv.price,
-          color: resolveColor(lv.color),
+          color: resolveChartColor(lv.color),
           lineWidth: 1,
           lineStyle: lv.dashed ? LineStyle.Dashed : LineStyle.Solid,
           axisLabelVisible: true,
@@ -405,7 +439,7 @@ export function TradingChart({
     return () => {
       disposed = true;
     };
-  }, [levelsSig, levels, candles.length, theme, chartReady]);
+  }, [levelsSig, levels, candles.length, chartReady]);
 
   if (candles.length < 2) {
     return (
@@ -415,10 +449,18 @@ export function TradingChart({
     );
   }
 
-  const legendEntries: { key: string; label: string; value: number; color: string }[] = [];
+  const levelEntries = drawableLevels(levels).map((level) => ({
+    key: `level:${level.title}:${level.price}`,
+    label: level.title,
+    value: level.price,
+    color: level.color,
+  }));
+  const indicatorEntries: { key: string; label: string; value: number; color: string }[] = [];
   const addIndicator = (label: string, values: (number | null)[] | undefined, color: string) => {
     const value = values?.at(-1);
-    if (value != null && Number.isFinite(value)) legendEntries.push({ key: `indicator:${label}`, label, value, color });
+    if (value != null && Number.isFinite(value)) {
+      indicatorEntries.push({ key: `indicator:${label}`, label, value, color });
+    }
   };
   addIndicator("SMA 20", sma, "var(--accent-info)");
   addIndicator("EMA 49", swing?.ema49, "var(--accent-violet, #b388ff)");
@@ -427,33 +469,38 @@ export function TradingChart({
   addIndicator("EMA 200 high", swing?.ema200High, "var(--accent-info)");
   addIndicator("VWAP", vwapSession, "var(--accent-warning)");
   addIndicator("AVWAP", vwapAnchored, "var(--accent-violet, #b388ff)");
-  for (const level of drawableLevels(levels)) {
-    legendEntries.push({
-      key: `level:${level.title}:${level.price}`,
-      label: level.title,
-      value: level.price,
-      color: level.color,
-    });
-  }
+  const legendEntries = [...levelEntries, ...indicatorEntries];
+  const indicatorBudget = Math.max(2, 6 - levelEntries.length);
+  const visibleLegend = legendCompact
+    ? [...levelEntries, ...indicatorEntries.slice(0, indicatorBudget)]
+    : legendEntries;
+  const hiddenLegendCount = legendEntries.length - visibleLegend.length;
 
   return (
-    <div className="relative w-full min-w-0 overflow-hidden" style={{ height }}>
-      <div ref={wrap} className="absolute inset-0 min-w-0" />
-      {legendEntries.length > 0 && (
+    <div className="relative h-full min-h-0 w-full min-w-0 overflow-hidden" style={{ minHeight: height }}>
+      <div ref={wrap} className="absolute inset-0 min-h-0 min-w-0" style={{ height: "100%" }} />
+      {visibleLegend.length > 0 && (
         <ul
           aria-label="Chart overlay legend"
-          className="absolute left-2 right-16 top-2 z-10 flex max-h-14 flex-wrap gap-x-2 gap-y-1 overflow-y-auto rounded border border-[var(--border)] bg-[var(--card-bg)] px-2 py-1 font-terminal text-[10px] leading-4 text-[var(--text-secondary)] shadow-sm"
+          className={`absolute left-2 z-10 flex flex-wrap gap-x-2 gap-y-0.5 overflow-x-auto overflow-y-hidden rounded border border-[var(--border)] bg-[color-mix(in_srgb,var(--card-bg)_92%,transparent)] px-2 py-1 font-terminal text-[10px] leading-4 text-[var(--text-secondary)] shadow-sm backdrop-blur-sm ${
+            legendCompact ? "right-12 top-1 max-h-9" : "right-16 top-2 max-h-14"
+          }`}
         >
-          {legendEntries.map((entry) => (
+          {visibleLegend.map((entry) => (
             <li key={entry.key} className="flex min-w-0 items-center gap-1 whitespace-nowrap">
               <span
                 aria-hidden="true"
                 className="inline-block h-1.5 w-1.5 shrink-0 rounded-full"
                 style={{ backgroundColor: entry.color }}
               />
-              <span>{entry.label} {priceLabel(entry.value)}</span>
+              <span>
+                {entry.label} {priceLabel(entry.value)}
+              </span>
             </li>
           ))}
+          {legendCompact && hiddenLegendCount > 0 && (
+            <li className="text-[var(--text-muted)]">+{hiddenLegendCount}</li>
+          )}
         </ul>
       )}
     </div>
