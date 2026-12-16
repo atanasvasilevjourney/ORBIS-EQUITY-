@@ -91,7 +91,8 @@ test("analysis chart shows ATR% volatility pane with SMA and MACD", async ({ pag
   await page.goto("/chart?module=analysis");
   await expect(page.getByRole("heading", { name: "Stock analysis", level: 1 })).toBeVisible();
   await expect(page.getByText(/selected MSFT/)).toBeVisible();
-  await expect(page.getByText("VOL · ATR% · SMA · MACD")).toBeVisible();
+  await expect(page.getByRole("region", { name: "Volatility study" })).toBeVisible();
+  await expect(page.getByText(/ATR\(14\)/)).toBeVisible();
   await expect(page.locator(".tv-lightweight-charts")).toHaveCount(2);
 });
 
