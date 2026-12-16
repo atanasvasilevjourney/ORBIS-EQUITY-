@@ -184,6 +184,97 @@ export async function GET() {
     const maskedNames = names.map(maskName);
     const listed = names.filter((n) => n.venueListed).length;
     const cfg = latest.config && typeof latest.config === "object" ? latest.config : {};
+
+    type PaperRunRow = {
+      equity: number;
+      realized_pnl: number;
+      unrealized_pnl: number;
+      cash_usd: number;
+      deployed_usd: number | null;
+    };
+    type JournalRow = {
+      id: string;
+      symbol: string;
+      shares: number;
+      entry_price: number;
+      exit_price: number;
+      pnl_usd: number;
+      return_pct: number | null;
+      exit_reason: string | null;
+      exited_at: string;
+    };
+
+    let paper: {
+      equity: number;
+      realizedPnl: number;
+      unrealizedPnl: number;
+      cashUsd: number;
+      deployedUsd: number;
+    } | null = null;
+    let journal: {
+      id: string;
+      ticker: string;
+      sleeve: string | null;
+      shares: number;
+      entry: number;
+      exit: number;
+      pnlUsd: number;
+      returnPct: number | null;
+      exitReason: string | null;
+      exitedAt: string;
+    }[] = [];
+    const journalSummary = { closedTrades: 0, realizedPnlUsd: 0, winRatePct: null as number | null };
+
+    try {
+      const paperRun = await sb
+        .from("paper_cash_runs")
+        .select("equity, realized_pnl, unrealized_pnl, cash_usd, deployed_usd")
+        .order("computed_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (paperRun.data && !paperRun.error) {
+        const pr = paperRun.data as PaperRunRow;
+        paper = {
+          equity: pr.equity,
+          realizedPnl: pr.realized_pnl,
+          unrealizedPnl: pr.unrealized_pnl,
+          cashUsd: pr.cash_usd,
+          deployedUsd: pr.deployed_usd ?? 0,
+        };
+      }
+      const journalDb = await fetchAll<JournalRow>(
+        sb,
+        "trading_journal",
+        `id, symbol, shares, entry_price, exit_price, pnl_usd, return_pct,
+         exit_reason, exited_at`,
+        (q) => q.eq("desk", "cash").order("exited_at", { ascending: false })
+      );
+      journal = journalDb.map((j) => ({
+        id: j.id,
+        ticker: j.symbol,
+        sleeve: j.exit_reason?.includes("carver")
+          ? "carver"
+          : j.exit_reason?.includes("tema") || j.exit_reason === "macd_close"
+            ? "tema"
+            : null,
+        shares: j.shares,
+        entry: j.entry_price,
+        exit: j.exit_price,
+        pnlUsd: j.pnl_usd,
+        returnPct: j.return_pct,
+        exitReason: j.exit_reason,
+        exitedAt: j.exited_at,
+      }));
+      journalSummary.closedTrades = journal.length;
+      journalSummary.realizedPnlUsd = journal.reduce((s, t) => s + (t.pnlUsd ?? 0), 0);
+      journalSummary.winRatePct =
+        journal.length > 0
+          ? (journal.filter((t) => (t.pnlUsd ?? 0) > 0).length / journal.length) * 100
+          : null;
+    } catch {
+      // migration 039 not applied yet
+    }
+
     return NextResponse.json({
       summary: {
         names: latest.names,
@@ -202,7 +293,14 @@ export async function GET() {
         ddScalar: typeof cfg.ddScalar === "number" ? cfg.ddScalar : null,
         maxDrawdown: typeof cfg.maxDrawdown === "number" ? cfg.maxDrawdown : null,
         activeForecasts: typeof cfg.activeForecasts === "number" ? cfg.activeForecasts : null,
+        paperEquity: paper?.equity ?? null,
+        totalPnlUsd: paper != null ? paper.equity - 100_000 : null,
+        realizedPnlUsd: paper?.realizedPnl ?? null,
+        unrealizedPnlUsd: paper?.unrealizedPnl ?? null,
       },
+      paper,
+      journal,
+      journalSummary,
       names: maskedNames.sort((a, b) => a.ticker.localeCompare(b.ticker)),
       temaBook: suppress ? [] : temaBook,
       macdClosed: suppress ? [] : macdClosed,

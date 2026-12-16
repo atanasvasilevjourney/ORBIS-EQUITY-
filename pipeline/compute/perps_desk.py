@@ -405,6 +405,19 @@ def run() -> dict:
         sb.table("perp_names").delete().in_("symbol", stale[i:i + 40]).execute()
 
     logger.info("Cash desk wrote %d names · %s", len(rows), headline)
+    try:
+        from pipeline.compute.portfolio_cash import reconcile_paper_book
+
+        reconcile_paper_book(
+            sb,
+            run_id=run_id,
+            asof_date=today.isoformat(),
+            desk_rows=rows,
+            desk_config=config,
+        )
+    except Exception:
+        logger.exception("CASH paper harness failed (migration 039 applied?)")
+
     return {
         "run_id": run_id,
         "names": len(rows),

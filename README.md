@@ -262,7 +262,11 @@ Do **not** vendor QMIE. Do **not** mix this book into LOOP / ORB / BIAS / ROTATE
 python -m pipeline.compute.perps_desk
 ```
 
-Surfaced at `/cash` and `GET /api/cash` (`/perps` and `/api/perps` redirect for old links). Paper harness only. Not investment advice.
+Surfaced at `/cash` and `GET /api/cash` (`/perps` and `/api/perps` redirect for old links). Stateful paper harness (`paper_cash_*`, `trading_journal` desk `cash`) records EOD fills and a LOOP-style journal after migration `039_paper_cash_harness.sql`. Not investment advice.
+
+```bash
+python -m pipeline.compute.sync_cash_journal   # rebuild journal from orders
+```
 
 ## Beta rotation (which sectors are trending)
 
