@@ -4,8 +4,7 @@ import { fetchAll } from "@/lib/supabase/paginate";
 import { evaluateFreshness } from "@/lib/freshness";
 import { gateOrders, staleHeadline } from "@/lib/signalGate";
 
-export const dynamic = "force-dynamic";
-export const revalidate = 0;
+export const revalidate = 900;
 
 type RunRow = {
   run_id: string;

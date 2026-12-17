@@ -119,7 +119,7 @@ async function fetchQuery(query: string): Promise<BriefNewsItem[]> {
   const body = await cachedYahooJson(`news:${query}`, 5 * 60_000, async () => {
     const res = await fetch(url, {
       headers: { "User-Agent": "Mozilla/5.0 IskrelEquity-Terminal" },
-      cache: "no-store",
+      next: { revalidate: 300 },
       signal: AbortSignal.timeout(12000),
     });
     if (!res.ok) return null;

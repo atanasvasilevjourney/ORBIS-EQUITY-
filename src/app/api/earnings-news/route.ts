@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createServerClient } from "@/lib/supabase/server";
-
-export const dynamic = 'force-dynamic';
+import { buildEarningsNewsSummary } from "@/lib/earningsNewsSummary";
 
 export const revalidate = 900; // 15-minute cache — EOD data
 
@@ -84,26 +83,14 @@ export async function GET(req: NextRequest) {
     badge: n.badge,
   }));
 
-  // Summary stats
-  const reported = earnings.filter((e: any) => e.confirmed);
-  const upcoming = earnings.filter((e: any) => !e.confirmed);
-  const beats = reported.filter((e: any) => e.surprisePct != null && e.surprisePct > 0);
-  const misses = reported.filter((e: any) => e.surprisePct != null && e.surprisePct < 0);
-  const avgSurprise = beats.length + misses.length > 0
-    ? reported.reduce((s: number, e: any) => s + (e.surprisePct ?? 0), 0) / reported.filter((e: any) => e.surprisePct != null).length
-    : 0;
+  const summary = buildEarningsNewsSummary(
+    earnings.map((e) => ({ confirmed: e.confirmed, surprisePct: e.surprisePct })),
+    news.length
+  );
 
   return NextResponse.json({
     earnings,
     news,
-    summary: {
-      totalEarnings: earnings.length,
-      reported: reported.length,
-      upcoming: upcoming.length,
-      beats: beats.length,
-      misses: misses.length,
-      avgSurprise: Math.round(avgSurprise * 10) / 10,
-      totalNews: news.length,
-    },
+    summary,
   });
 }

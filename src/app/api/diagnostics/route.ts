@@ -6,8 +6,8 @@ import {
   type PriceBar,
 } from "@/lib/trendDiagnostics";
 
-export const dynamic = "force-dynamic";
-export const revalidate = 0;
+/** Macro trend desk — Yahoo daily bars change slowly. */
+export const revalidate = 3600;
 export const maxDuration = 60;
 
 const DISCLAIMER =

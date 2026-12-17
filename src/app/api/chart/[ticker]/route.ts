@@ -8,8 +8,7 @@ import { vwapOverlaysForIntraday } from "@/lib/vwap";
 import { cachedYahooJson } from "@/lib/yahooCache";
 import { fetchYahooDaily } from "@/lib/yahooDaily";
 
-export const dynamic = "force-dynamic";
-export const revalidate = 0;
+export const revalidate = 300;
 
 type Candle = { time: string | number; open: number; high: number; low: number; close: number; volume?: number };
 
@@ -39,7 +38,7 @@ async function yahoo5m(ticker: string): Promise<Candle[]> {
     const body = await cachedYahooJson(`5m:${ticker}`, 120_000, async () => {
       const res = await fetch(url, {
         headers: { "User-Agent": "Mozilla/5.0 IskrelEquity-Terminal" },
-        cache: "no-store",
+        next: { revalidate: 120 },
         signal: AbortSignal.timeout(8000),
       });
       if (!res.ok) return null;
