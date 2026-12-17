@@ -27,7 +27,7 @@ export async function searchYahooSymbols(
 
   const res = await fetch(url, {
     headers: { "User-Agent": "Mozilla/5.0 IskrelEquity-Terminal" },
-    cache: "no-store",
+    next: { revalidate: 60 },
     signal: AbortSignal.timeout(12000),
   });
   if (!res.ok) return [];

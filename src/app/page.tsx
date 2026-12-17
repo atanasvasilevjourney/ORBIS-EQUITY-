@@ -213,44 +213,6 @@ export default function Home() {
       .finally(() => setLoading(false));
   }, []);
 
-  useEffect(() => {
-    if (!d) return;
-    Promise.all([
-      fetch("/api/earnings-news?days=30").then((r) => r.json()).catch(() => null),
-      fetch("/api/skew").then((r) => r.json()).catch(() => null),
-      fetch("/api/orb").then((r) => r.json()).catch(() => null),
-      fetch("/api/analysis").then((r) => r.json()).catch(() => null),
-      fetch("/api/quantropy").then((r) => r.json()).catch(() => null),
-      fetch("/api/bias").then((r) => r.json()).catch(() => null),
-      fetch("/api/cash").then((r) => r.json()).catch(() => null),
-    ]).then(([earnings, skew, orb, analysis, quant, bias, cash]) => {
-      setD((prev) =>
-        prev
-          ? {
-              ...prev,
-              earningsBeats: earnings?.summary?.beats ?? prev.earningsBeats,
-              earningsMisses: earnings?.summary?.misses ?? prev.earningsMisses,
-              earningsUpcoming: earnings?.summary?.upcoming ?? prev.earningsUpcoming,
-              newsCount: earnings?.summary?.totalNews ?? prev.newsCount,
-              skewNames: skew?.summary?.names ?? prev.skewNames,
-              skewAtm: skew?.summary?.avgAtmIv ?? prev.skewAtm,
-              skewWeekend: skew?.summary?.weekendRichest ?? prev.skewWeekend,
-              orbGappers: orb?.summary?.names ?? prev.orbGappers,
-              orbBreakouts: orb?.summary?.breakouts ?? prev.orbBreakouts,
-              analysisBuys: analysis?.summary?.buys ?? prev.analysisBuys,
-              analysisSells: analysis?.summary?.sells ?? prev.analysisSells,
-              quantNames: quant?.summary?.names ?? prev.quantNames,
-              quantSharpe: quant?.summary?.equalSharpe ?? prev.quantSharpe,
-              biasLongs: bias?.summary?.longs ?? prev.biasLongs,
-              biasShorts: bias?.summary?.shorts ?? prev.biasShorts,
-              cashTema: cash?.summary?.temaSlots ?? prev.cashTema,
-              cashCarver: cash?.summary?.carverSlots ?? prev.cashCarver,
-            }
-          : prev
-      );
-    });
-  }, [d?.asOfDate]);
-
   const postureColor =
     (d?.posture ?? 50) >= 55
       ? "var(--accent-bull)"

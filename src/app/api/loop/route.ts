@@ -14,8 +14,7 @@ import { closedTradesFromOrders } from "@/lib/loopClosedTrades";
 import { staleHeadline } from "@/lib/signalGate";
 import { fetchLatestStrategySignals } from "@/lib/strategySignals";
 
-export const dynamic = "force-dynamic";
-export const revalidate = 0;
+export const revalidate = 900;
 
 function priceTruth(
   priceAsOfDate: string | null,

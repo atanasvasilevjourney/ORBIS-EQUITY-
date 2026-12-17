@@ -3,8 +3,6 @@ import { scaleOhlc } from "@/lib/adjustOhlc";
 import { createServerClient } from "@/lib/supabase/server";
 import { fetchYahooDaily } from "@/lib/yahooDaily";
 
-export const dynamic = 'force-dynamic';
-
 export const revalidate = 900;
 
 export async function GET(

@@ -36,7 +36,7 @@ export async function fetchYahooDaily(symbol: string, range = "2y"): Promise<Yah
     const body = await cachedYahooJson(cacheKey, 5 * 60_000, async () => {
       const res = await fetch(url, {
         headers: { "User-Agent": "Mozilla/5.0 IskrelEquity-Terminal" },
-        cache: "no-store",
+        next: { revalidate: 300 },
         signal: AbortSignal.timeout(range === "max" ? 20_000 : 12_000),
       });
       if (!res.ok) return null;

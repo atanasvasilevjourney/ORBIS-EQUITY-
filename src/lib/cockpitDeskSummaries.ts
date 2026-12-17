@@ -1,6 +1,8 @@
 /** Latest desk run summaries for cockpit (server-side, Phase 1). */
 
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { buildEarningsNewsSummary, earningsSummaryWindowDays } from "@/lib/earningsNewsSummary";
+import { skewMetricsFromNames, type SkewNameMetric } from "@/lib/skewDeskSummary";
 
 async function latestRow<T>(
   sb: SupabaseClient,
@@ -40,23 +42,15 @@ export type CockpitDeskSummaries = {
   triangleBreakouts: number;
 };
 
+const HOMEPAGE_EARNINGS_DAYS = 30;
+
 export async function fetchCockpitDeskSummaries(sb: SupabaseClient): Promise<CockpitDeskSummaries> {
-  const today = new Date().toISOString().slice(0, 10);
+  const { pastDate } = earningsSummaryWindowDays(HOMEPAGE_EARNINGS_DAYS);
   const weekAgo = new Date(Date.now() - 7 * 86400000).toISOString();
 
-  const [
-    skew,
-    orb,
-    analysis,
-    quant,
-    bias,
-    cash,
-    earningsRes,
-    newsRes,
-    triangleRun,
-    triangleBreakoutsRes,
-  ] = await Promise.all([
-    latestRow<{ names: number | null; headline: string | null }>(sb, "skew_runs", "names, headline"),
+  const [skewDesk, orb, analysis, quant, bias, cash, earningsRes, newsRes, triangleRun, triangleBreakoutsRes] =
+    await Promise.all([
+    loadSkewDesk(sb),
     latestRow<{ names: number | null; breakouts: number | null }>(sb, "orb_runs", "names, breakouts"),
     latestRow<{ buys: number | null; sells: number | null }>(sb, "analysis_runs", "buys, sells"),
     latestRow<{ names: number | null; allocations: Record<string, unknown> | null }>(
@@ -70,8 +64,18 @@ export async function fetchCockpitDeskSummaries(sb: SupabaseClient): Promise<Coc
       "perp_runs",
       "tema_slots, carver_slots"
     ),
-    sb.from("earnings_calendar").select("surprise_pct, event_date").gte("event_date", today).limit(500),
-    sb.from("news_items").select("id", { count: "exact", head: true }).gte("published_at", weekAgo),
+    sb
+      .from("earnings_calendar")
+      .select("ticker, event_date, confirmed, surprise_pct")
+      .gte("event_date", pastDate)
+      .order("event_date", { ascending: false })
+      .limit(500),
+    sb
+      .from("news_items")
+      .select("id")
+      .gte("published_at", weekAgo)
+      .order("published_at", { ascending: false })
+      .limit(50),
     latestRow<{ names: number | null }>(sb, "triangle_scan_runs", "names", "asof_date"),
     (async () => {
       const { count, error } = await sb
@@ -83,17 +87,13 @@ export async function fetchCockpitDeskSummaries(sb: SupabaseClient): Promise<Coc
     })(),
   ]);
 
-  const earnings = earningsRes.data ?? [];
-  const upcoming = earnings.length;
-  const reported = await sb
-    .from("earnings_calendar")
-    .select("surprise_pct")
-    .lte("event_date", today)
-    .gte("event_date", new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10))
-    .limit(500);
-  const rep = reported.data ?? [];
-  const beats = rep.filter((e) => (e.surprise_pct ?? 0) > 0).length;
-  const misses = rep.filter((e) => (e.surprise_pct ?? 0) < 0).length;
+  const earningsRows = earningsRes.data ?? [];
+  const earningsMapped = earningsRows.map((e) => ({
+    confirmed: e.confirmed,
+    surprisePct: e.surprise_pct,
+  }));
+  const news = newsRes.data ?? [];
+  const earningsSummary = buildEarningsNewsSummary(earningsMapped, news.length);
 
   const alloc = quant?.allocations;
   const equalSharpe =
@@ -102,13 +102,13 @@ export async function fetchCockpitDeskSummaries(sb: SupabaseClient): Promise<Coc
       : null;
 
   return {
-    earningsBeats: beats,
-    earningsMisses: misses,
-    earningsUpcoming: upcoming,
-    newsCount: newsRes.count ?? 0,
-    skewNames: skew?.names ?? 0,
-    skewAtm: null,
-    skewWeekend: null,
+    earningsBeats: earningsSummary.beats,
+    earningsMisses: earningsSummary.misses,
+    earningsUpcoming: earningsSummary.upcoming,
+    newsCount: earningsSummary.totalNews,
+    skewNames: skewDesk.names,
+    skewAtm: skewDesk.avgAtmIv,
+    skewWeekend: skewDesk.weekendRichest,
     orbGappers: orb?.names ?? 0,
     orbBreakouts: orb?.breakouts ?? 0,
     analysisBuys: analysis?.buys ?? 0,
@@ -121,5 +121,29 @@ export async function fetchCockpitDeskSummaries(sb: SupabaseClient): Promise<Coc
     cashCarver: cash?.carver_slots ?? 0,
     triangleSetups: triangleRun?.names ?? 0,
     triangleBreakouts: triangleBreakoutsRes ?? 0,
+  };
+}
+
+async function loadSkewDesk(sb: SupabaseClient): Promise<{
+  names: number;
+  avgAtmIv: number | null;
+  weekendRichest: string | null;
+}> {
+  const run = await latestRow<{ run_id: string; names: number | null }>(sb, "skew_runs", "run_id, names");
+  if (!run?.run_id) {
+    return { names: 0, avgAtmIv: null, weekendRichest: null };
+  }
+  const { data, error } = await sb
+    .from("skew_names")
+    .select("symbol, atm_iv, weekend_ratio")
+    .eq("run_id", run.run_id);
+  if (error) {
+    return { names: run.names ?? 0, avgAtmIv: null, weekendRichest: null };
+  }
+  const metrics = skewMetricsFromNames((data ?? []) as SkewNameMetric[]);
+  return {
+    names: run.names ?? 0,
+    avgAtmIv: metrics.avgAtmIv,
+    weekendRichest: metrics.weekendRichest,
   };
 }
