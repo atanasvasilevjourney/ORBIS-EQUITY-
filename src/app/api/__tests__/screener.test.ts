@@ -1,9 +1,11 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { afterEach, describe, it, expect, vi, beforeEach } from "vitest";
 import { NextRequest } from "next/server";
 import { lastExpectedEodDate } from "@/lib/freshness";
 import { createMockSupabase } from "./helpers/mockSupabase";
 
-const FRESH_STRATEGY_ASOF = lastExpectedEodDate(new Date("2026-12-12T15:00:00Z"));
+/** Clock the strategy as-of date was computed against. Real `now` makes that date stale. */
+const FROZEN_NOW = new Date("2026-12-12T15:00:00Z");
+const FRESH_STRATEGY_ASOF = lastExpectedEodDate(FROZEN_NOW);
 
 const mockCreateServerClient = vi.fn();
 const screenerMocks = vi.hoisted(() => ({
@@ -75,9 +77,15 @@ const radarRow = (symbol: string, overrides: Record<string, unknown> = {}) => ({
 describe("GET /api/screener", () => {
   beforeEach(() => {
     vi.resetModules();
+    vi.useFakeTimers();
+    vi.setSystemTime(FROZEN_NOW);
     mockCreateServerClient.mockReset();
     screenerMocks.quotes.clear();
     screenerMocks.strategyBatch = { asOf: null, knownOn: null, signals: [] };
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   it("returns flattened screener rows", async () => {
