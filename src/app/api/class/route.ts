@@ -139,7 +139,7 @@ export async function GET() {
 
   const body = {
     disclaimer:
-      "Paper class rotation on the same macro classes as /diagnostics. Pick Investor (safe exposure) or Quant (high appetite). Research benchmarks are ~10y backtests; live marks follow each rule set. Not investment advice.",
+      "Paper class rotation on the same macro classes as /diagnostics. Pick Safe or High risk. Research benchmarks are ~10y backtests; live marks follow each rule set. Not investment advice.",
     missing: Array.from(new Set(missing.concat(conservative.missingSymbols, aggressive.missingSymbols))),
     stale,
     source: "Yahoo Finance daily, adjusted",
@@ -160,7 +160,7 @@ export async function GET() {
       conservative: serializeBook(conservative, "conservative"),
       aggressive: serializeBook(aggressive, "aggressive"),
     },
-    // Legacy single-book fields (Investor / safe) for older clients
+    // Legacy single-book fields (Safe profile) for older clients
     summary: serializeBook(conservative, "conservative").summary,
     holdings: serializeBook(conservative, "conservative").holdings,
     journal: serializeBook(conservative, "conservative").journal,

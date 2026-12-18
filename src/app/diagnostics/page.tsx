@@ -135,7 +135,7 @@ export default function DiagnosticsPage() {
           >
             Strategy &amp; capital
           </button>
-          {" expands below: portfolio construction, risk posture, and the class paper book (~$900k Quant vs ~$450k Investor research). "}
+          {" expands below: portfolio construction, risk posture, and the class paper book (~$900k high risk vs ~$450k safe research). "}
           {mode === "relative"
             ? " Relative mode measures each asset against SPY. SPY itself is blank, because SPY divided by SPY is a flat line. Crypto lookbacks are not stretched here, because the ratio only prints on equity sessions."
             : " About ±10 is a normal-strength reading. About ±20 is as strong as that asset's own history gets. EWMAC inside ±5 is no trend. Acceleration inside ±2 is flat."}
@@ -239,7 +239,7 @@ export default function DiagnosticsPage() {
             <h2 className="font-display text-2xl font-semibold tracking-tight">Strategy &amp; capital</h2>
             <p className="text-sm text-[var(--text-secondary)] mt-1 max-w-2xl">
               After you read the macro trend table and ribbon, open the class rotation studio to see how diagnostics
-              translate into sleeves, capital deployment, and the Quant vs Investor paper books.
+              translate into sleeves, capital deployment, and the high risk vs safe paper books.
             </p>
           </div>
           <button
@@ -253,7 +253,7 @@ export default function DiagnosticsPage() {
         </div>
         <ol className="text-[11px] font-terminal text-[var(--text-muted)] space-y-1 list-decimal list-inside">
           <li>Review class trends and posture (table + ribbon above).</li>
-          <li>Choose Quant (high appetite) or Investor (safe exposure).</li>
+          <li>Choose High risk or Safe exposure.</li>
           <li>Compare ~10y research equity and today&apos;s live paper book for both styles.</li>
         </ol>
         {strategyOpen ? (

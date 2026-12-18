@@ -215,8 +215,8 @@ export function ClassRotationStudio({ embedded = false }: Props) {
       <section className="pf-card">
         <h2 className="text-lg font-semibold">Pick your risk posture</h2>
         <p className="text-[12px] text-[var(--text-secondary)] mt-1 max-w-3xl">
-          Same six macro classes as the trend diagnostic. <strong>Quant</strong> chases paper upside with concentrated
-          slots; <strong>Investor</strong> uses capped sleeves, treasury yield on cash, and next-day execution. Research
+          Same six macro classes as the trend diagnostic. <strong>High risk</strong> chases paper upside with concentrated
+          slots; <strong>Safe</strong> uses capped sleeves, treasury yield on cash, and next-day execution. Research
           ending equity ({research.window}) is the long-run backtest; live marks below use today’s rules.
         </p>
         <div className="mt-4 grid gap-3 sm:grid-cols-2">

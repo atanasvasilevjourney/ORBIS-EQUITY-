@@ -1,5 +1,5 @@
 /**
- * Risk profiles for the class rotation paper book (Investor / Quant style).
+ * Risk profiles for the class rotation paper book (Safe / High risk).
  * Research benchmarks come from pipeline/research/class_rotation_backtest.json.
  */
 export type ClassRiskProfile = "conservative" | "aggressive";
@@ -19,8 +19,8 @@ export type ClassProfileMeta = {
 export const CLASS_RISK_PROFILES: Record<ClassRiskProfile, ClassProfileMeta> = {
   aggressive: {
     id: "aggressive",
-    title: "High appetite",
-    toggleLabel: "Quant",
+    title: "High risk",
+    toggleLabel: "High risk",
     tagline:
       "Equal slots, same-close fills, and up to 90% in one trending class. Higher paper upside; deeper drawdowns.",
     execution: "Signal and fill at the same close · 5 bps per side",
@@ -29,8 +29,8 @@ export const CLASS_RISK_PROFILES: Record<ClassRiskProfile, ClassProfileMeta> = {
   },
   conservative: {
     id: "conservative",
-    title: "Safe exposure",
-    toggleLabel: "Investor",
+    title: "Safe",
+    toggleLabel: "Safe",
     tagline:
       "EWMAC-weighted sleeves, next-session fills, BTC capped at 20%, every class at 50%. Idle cash earns BIL.",
     execution: "Signal at close · fill next session · 10 bps ETFs · 22.5 bps BTC",
