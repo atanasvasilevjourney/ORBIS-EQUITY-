@@ -37,6 +37,24 @@ def test_two_trends_split_by_ewmac_strength():
     assert abs(weights["gold"] - 0.45) < 1e-9
 
 
+def test_two_trends_follow_unequal_ewmac_strength():
+    weights = rotation_weights(
+        {"equities": "trend", "gold": "trend"},
+        ewmac={"equities": 20.0, "gold": 10.0},
+    )
+    assert abs(weights["equities"] - 0.50) < 1e-9
+    assert abs(weights["gold"] - 0.40) < 1e-9
+
+
+def test_crypto_cap_binds_when_btc_dominates():
+    weights = rotation_weights(
+        {"equities": "trend", "crypto": "trend"},
+        ewmac={"equities": 8.0, "crypto": 20.0},
+    )
+    assert abs(weights["crypto"] - 0.20) < 1e-9
+    assert abs(weights["equities"] - 0.50) < 1e-9
+
+
 def test_inverse_vol_legacy_caps_crypto_at_twenty_percent():
     weights = rotation_weights(
         {"equities": "trend", "crypto": "trend"},

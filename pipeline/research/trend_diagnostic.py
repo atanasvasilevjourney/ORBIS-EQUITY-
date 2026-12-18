@@ -16,9 +16,9 @@ Exposure posture for the cash book:
           → leave the desk's own sizes alone
 
 Class rotation (`rotation_weights`) is separate from the equity book.
-A class in trend takes a full slot, fading takes half a slot, and a
-downtrend or a flat tape is cash. One live class can use 90% of equity.
-Two or more split that budget by inverse volatility, capped at 50% each.
+EWMAC strength sets the relative weights. Fading uses half strength, and
+a downtrend or a flat tape is cash. Every class is capped at 50%,
+including a lone sleeve. Crypto is capped at 20%.
 """
 from __future__ import annotations
 
@@ -44,8 +44,8 @@ TREND_GROSS = 0.90
 NAME_CAP = 0.15
 FADE_MULT = 0.50
 
-# Class rotation: one trending class deploys the gross budget. Several
-# classes share it, and none of them can exceed the multi-class cap.
+# Class rotation: the gross budget is 90%, but every sleeve is capped at
+# 50% and crypto at 20%. A lone class therefore stops at the single cap.
 ROTATION_GROSS = 0.90
 ROTATION_MULTI_CAP = 0.50
 ROTATION_BTC_CAP = 0.20
