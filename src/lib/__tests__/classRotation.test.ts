@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { classPosture, classWeights, simulateClassBook, type PriceBar } from "@/lib/classRotation";
+import { classPosture, classWeights, simulateClassBook } from "@/lib/classRotation";
+import type { PriceBar } from "@/lib/trendDiagnostics";
 
 describe("class rotation weights", () => {
   it("gives one trending class the gross budget", () => {
