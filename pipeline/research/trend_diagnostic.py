@@ -14,6 +14,11 @@ Exposure posture for the cash book:
           → hold cash
   base    no trend, turning up, or still warming
           → leave the desk's own sizes alone
+
+Class rotation (`rotation_weights`) is separate from the equity book.
+A class in trend takes a full slot, fading takes half a slot, and a
+downtrend or a flat tape is cash. One live class can use 90% of equity.
+Two or more split that budget by inverse volatility, capped at 50% each.
 """
 from __future__ import annotations
 
@@ -37,6 +42,11 @@ ACCEL_FLAT = 2.0
 TREND_GROSS = 0.90
 NAME_CAP = 0.15
 FADE_MULT = 0.50
+
+# Class rotation: one trending class deploys the gross budget. Several
+# classes share it, and none of them can exceed the multi-class cap.
+ROTATION_GROSS = 0.90
+ROTATION_MULTI_CAP = 0.50
 
 
 def ema_pine(values: np.ndarray, period: int) -> np.ndarray:
@@ -199,3 +209,60 @@ def apply_posture(
         tema_s = {s: v * k for s, v in tema_s.items()}
         carver_s = {s: v * k for s, v in carver_s.items()}
     return tema_s, carver_s
+
+
+def slot_score(label: str) -> float:
+    """Full slot in a trend, half slot while it is fading, otherwise cash."""
+    if label == "trend":
+        return 1.0
+    if label == "fading":
+        return FADE_MULT
+    return 0.0
+
+
+def rotation_weights(
+    labels: dict[str, str],
+    vols: dict[str, float] | None = None,
+    *,
+    gross: float = ROTATION_GROSS,
+    multi_cap: float = ROTATION_MULTI_CAP,
+) -> dict[str, float]:
+    """Long-only weights from each class's diagnostic posture.
+
+    ``vols`` are annualized volatilities. When every active class has a
+    positive finite vol, slots are split by score / vol. Otherwise the
+    split follows the slot score alone. Leftover budget after the cap
+    stays in cash. Weights are fractions of equity and sum to at most
+    ``gross``.
+    """
+    scores = {key: slot_score(label) for key, label in labels.items()}
+    scores = {key: score for key, score in scores.items() if score > 0}
+    if not scores or gross <= 0:
+        return {}
+    any_trend = any(labels.get(key) == "trend" for key in scores)
+    budget = gross if any_trend else gross * FADE_MULT
+    use_vol = vols is not None and all(
+        math.isfinite(vols.get(key, float("nan"))) and vols[key] > 0 for key in scores
+    )
+    raw = {key: (score / vols[key] if use_vol else score) for key, score in scores.items()}
+    cap = budget if len(scores) == 1 else min(multi_cap, budget)
+    return _waterfill(raw, budget, cap)
+
+
+def _waterfill(raw: dict[str, float], budget: float, cap: float) -> dict[str, float]:
+    free = {key: value for key, value in raw.items() if value > 0}
+    locked: dict[str, float] = {}
+    for _ in range(len(free) + 1):
+        room = budget - sum(locked.values())
+        total = sum(free.values())
+        if room <= 1e-12 or total <= 0 or not free:
+            break
+        proposed = {key: room * value / total for key, value in free.items()}
+        offenders = [key for key, weight in proposed.items() if weight > cap + 1e-9]
+        if not offenders:
+            locked.update(proposed)
+            break
+        for key in offenders:
+            locked[key] = cap
+            free.pop(key, None)
+    return {key: weight for key, weight in locked.items() if weight > 1e-8}

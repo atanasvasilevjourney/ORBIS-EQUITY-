@@ -320,6 +320,12 @@ The chart shades the 32/128 EMA ribbon (stretched for crypto). Green means the f
 
 Surfaced at `/diagnostics` and `GET /api/diagnostics`. Live Yahoo daily bars. Not investment advice.
 
+The same reading can rotate a paper book across classes. A class in **trend** takes a full slot, **fading** takes a half slot, and a downtrend or a flat tape goes to cash. One live class may use 90% of equity. Two or more share that budget, with no class above 50%, and the book only trades when a weight moves by 5 percentage points. The research sleeve uses six economic classes (SPY, TLT, GLD, DBC, UUP, BTC-USD) so the four US equity rows are not four separate bets. It compares an equal slot split with an inverse-volatility split.
+
+```bash
+PYTHONPATH=. python3 -m pipeline.research.class_rotation_backtest
+```
+
 ## Factor Scores
 
 Computed nightly by `pipeline/compute/factor_scores.py`:
