@@ -24,6 +24,7 @@ from pathlib import Path
 
 import numpy as np
 
+from pipeline.research.trend_diagnostic import apply_posture, diagnose_close, posture
 from pipeline.compute.perps_math import (
     CARVER_MIN_ABS,
     CARVER_REDUCE_TOP,
@@ -389,6 +390,103 @@ def run_backtest(tapes: dict[str, NameTape], bench: NameTape) -> dict:
         peak = max(peak, eq)
         dd_by_day[calendar[k]] = eq / peak - 1.0
 
+    diag = diagnose_close(bench.close)
+    posture_by_date = {
+        d: posture(float(diag["ewmac"][i]), float(diag["accel"][i]))
+        for i, d in enumerate(bench.dates)
+    }
+    overlay = {
+        "equity": EQUITY,
+        "gross_equity": EQUITY,
+        "prev": {},
+        "stops": {},
+        "lots": {},
+        "rets": [],
+        "curve": [EQUITY],
+        "exposures": [],
+        "round_trips": 0,
+        "position_changes": 0,
+        "realized": 0.0,
+        "posture_days": {},
+    }
+
+    def step_overlay(tema_map: dict[str, float], carver_map: dict[str, float], day: str, nxt: str) -> None:
+        blocked_o: set[str] = set()
+        for sym, stop in overlay["stops"].items():
+            last = px(sym, day)
+            if last is not None and last <= stop:
+                blocked_o.add(sym)
+        tema_use = {s: n for s, n in tema_map.items() if s not in blocked_o}
+        label = posture_by_date.get(day, "warming")
+        overlay["posture_days"][label] = overlay["posture_days"].get(label, 0) + 1
+        tema_use, carver_use = apply_posture(tema_use, carver_map, overlay["curve"][-1], label)
+        target: dict[tuple[str, str], float] = {}
+        for sym, ntl in tema_use.items():
+            last = px(sym, day)
+            if last:
+                target[("tema", sym)] = ntl / last
+        for sym, ntl in carver_use.items():
+            last = px(sym, day)
+            if last:
+                target[("carver", sym)] = ntl / last
+        prev_o = overlay["prev"]
+        turnover = 0.0
+        for key in set(prev_o) | set(target):
+            sleeve, sym = key
+            last = px(sym, day)
+            if not last:
+                continue
+            old = prev_o.get(key, 0.0)
+            new = target.get(key, 0.0)
+            delta = new - old
+            if abs(delta) * last < 1.0:
+                continue
+            turnover += abs(delta) * last
+            overlay["position_changes"] += 1
+            if old > 1e-6 and new <= 1e-6:
+                overlay["round_trips"] += 1
+            if delta > 0:
+                overlay["lots"].setdefault(key, []).append({"shares": delta, "entry": last})
+            else:
+                rem = -delta
+                lot_list = overlay["lots"].get(key, [])
+                while rem > 1e-8 and lot_list:
+                    lot = lot_list[0]
+                    take = min(rem, lot["shares"])
+                    overlay["realized"] += (last - lot["entry"]) * take
+                    lot["shares"] -= take
+                    rem -= take
+                    if lot["shares"] <= 1e-6:
+                        lot_list.pop(0)
+        day_pnl = 0.0
+        held = 0.0
+        for _key, shares in target.items():
+            _sleeve, sym = _key
+            a = px(sym, day)
+            b = px(sym, nxt)
+            if not a or not b:
+                continue
+            day_pnl += shares * (b - a)
+            held += shares * a
+        base = max(overlay["curve"][-1], 1.0)
+        overlay["exposures"].append(held / base)
+        cost = turnover * (COST_BPS / 10_000.0)
+        overlay["equity"] += day_pnl - cost
+        overlay["gross_equity"] += day_pnl
+        overlay["rets"].append((day_pnl - cost) / base)
+        overlay["curve"].append(overlay["equity"])
+        stops_o = {}
+        for sym in tema_use:
+            i = date_to_i[sym].get(day)
+            if i is None:
+                continue
+            atr = float(views[sym]["atr"][i])
+            last = float(tapes[sym].close[i])
+            if atr > 0 and last > 0:
+                stops_o[sym] = last - TEMA_SL_ATR * atr
+        overlay["stops"] = stops_o
+        overlay["prev"] = {k: v for k, v in target.items() if v > 1e-8}
+
     start = MIN_BARS
     for k in range(start, len(calendar) - 1):
         day = calendar[k]
@@ -436,6 +534,7 @@ def run_backtest(tapes: dict[str, NameTape], bench: NameTape) -> dict:
             tema_ntl.pop(sym, None)
         carver_ntl = book["carver"]
         regime_days[str(book["regime"])] = regime_days.get(str(book["regime"]), 0) + 1
+        step_overlay(dict(book["tema"]), dict(book["carver"]), day, nxt)
 
         # Target shares at today's close.
         target: dict[tuple[str, str], float] = {}
@@ -560,9 +659,12 @@ def run_backtest(tapes: dict[str, NameTape], bench: NameTape) -> dict:
             spy_eq *= 1.0 + bh[spy_i]
             spy_i += 1
         if month != last_month:
+            oi = 0 if d == "start" else spy_i
+            overlay_eq = overlay["curve"][oi] if oi < len(overlay["curve"]) else overlay["curve"][-1]
             monthly.append({
                 "date": dates_out[0] if d == "start" else d,
                 "equity": round(eq, 2),
+                "overlay": round(overlay_eq, 2),
                 "spy": round(spy_eq if d != "start" else EQUITY, 2),
             })
             last_month = month
@@ -590,6 +692,17 @@ def run_backtest(tapes: dict[str, NameTape], bench: NameTape) -> dict:
         "realized_pnl": round(realized, 2),
         "realized_by_sleeve": {k: round(v, 2) for k, v in by_sleeve.items()},
         "regime_days": regime_days,
+        "trend_overlay": {
+            "equity_end_net": round(overlay["curve"][-1], 2),
+            "net": pack(overlay["rets"], "trend overlay net"),
+            "avg_exposure": float(np.mean(overlay["exposures"])) if overlay["exposures"] else 0.0,
+            "realized_pnl": round(overlay["realized"], 2),
+            "round_trips": overlay["round_trips"],
+            "position_changes": overlay["position_changes"],
+            "posture_days": overlay["posture_days"],
+            "is_net": pack(overlay["rets"][:split], "overlay in-sample"),
+            "oos_net": pack(overlay["rets"][split:], "overlay out-of-sample"),
+        },
         "monthly": monthly,
         "open_positions": len(prev),
     }
@@ -622,7 +735,7 @@ def main() -> None:
         "start", "end", "equity_end_net", "equity_end_gross", "net", "gross", "spy",
         "equal_weight", "is_net", "oos_net", "is_spy", "oos_spy", "position_changes",
         "round_trips", "win_rate", "avg_exposure",
-        "realized_pnl", "realized_by_sleeve", "regime_days",
+        "realized_pnl", "realized_by_sleeve", "regime_days", "trend_overlay",
     )}, indent=2))
     print(f"Wrote {out}")
 
