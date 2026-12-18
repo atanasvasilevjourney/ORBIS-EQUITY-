@@ -3,7 +3,8 @@ import { NextRequest } from "next/server";
 import { lastExpectedEodDate } from "@/lib/freshness";
 import { createMockSupabase } from "./helpers/mockSupabase";
 
-const FRESH_STRATEGY_ASOF = lastExpectedEodDate(new Date("2026-12-12T15:00:00Z"));
+/** Use the same EOD gate as production so strategy-bus tests don't go stale after weekends. */
+const freshStrategyAsOf = () => lastExpectedEodDate();
 
 const mockCreateServerClient = vi.fn();
 const screenerMocks = vi.hoisted(() => ({
@@ -287,14 +288,14 @@ describe("GET /api/screener", () => {
 
   it("does not restrict direction=all to strategy BUY symbols", async () => {
     screenerMocks.strategyBatch = {
-      asOf: FRESH_STRATEGY_ASOF,
-      knownOn: FRESH_STRATEGY_ASOF,
+      asOf: freshStrategyAsOf(),
+      knownOn: freshStrategyAsOf(),
       signals: [
         {
           strategyId: "watchlist_momentum",
           symbol: "AAPL",
-          asOf: FRESH_STRATEGY_ASOF,
-          knownOn: FRESH_STRATEGY_ASOF,
+          asOf: freshStrategyAsOf(),
+          knownOn: freshStrategyAsOf(),
           side: "BUY",
           score: 90,
           stop: null,
@@ -367,13 +368,13 @@ describe("GET /api/screener", () => {
     screenerMocks.quotes.set("AAPL", 4.5);
     screenerMocks.quotes.set("MSFT", 3.9);
     screenerMocks.strategyBatch = {
-      asOf: FRESH_STRATEGY_ASOF,
-      knownOn: FRESH_STRATEGY_ASOF,
+      asOf: freshStrategyAsOf(),
+      knownOn: freshStrategyAsOf(),
       signals: ["AAPL", "MSFT"].map((symbol) => ({
         strategyId: "watchlist_momentum",
         symbol,
-        asOf: FRESH_STRATEGY_ASOF,
-        knownOn: FRESH_STRATEGY_ASOF,
+        asOf: freshStrategyAsOf(),
+        knownOn: freshStrategyAsOf(),
         side: "BUY" as const,
         score: 90,
         stop: null,
