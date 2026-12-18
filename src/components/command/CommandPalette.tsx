@@ -32,6 +32,7 @@ const STATIC_ITEMS: PaletteItem[] = [
   { id: "loop-terminal", label: "Loop · paper terminal", hint: "LOOP", href: "/loop", group: "Navigate" },
   { id: "skew", label: "SKEW map", hint: "SKEW", href: "/skew", group: "Navigate" },
   { id: "cash", label: "Cash book", hint: "CASH", href: "/cash", group: "Navigate" },
+  { id: "class", label: "Class rotation", hint: "CLASS", href: "/class", group: "Navigate" },
   { id: "rotate", label: "Rotation desk", hint: "ROT", href: "/rotate", group: "Navigate" },
   { id: "quantropy", label: "Quantropy", hint: "QNT", href: "/quantropy", group: "Navigate" },
   { id: "status", label: "System status", hint: "SYS", href: "/status", group: "Navigate" },

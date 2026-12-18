@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { ModuleHeader } from "@/components/ui/ModuleHeader";
 import { ModulePanel } from "@/components/ui/ModulePanel";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -121,6 +122,11 @@ export default function DiagnosticsPage() {
       {data?.disclaimer && (
         <p className="text-xs font-terminal text-[var(--text-muted)] border border-[var(--panel-border)] rounded px-3 py-2 bg-[var(--surface-alt)]">
           {data.disclaimer}
+          {" "}
+          <Link href="/class" className="underline text-[var(--accent-info)]">
+            Class book
+          </Link>
+          {" turns this EWMAC and acceleration into equal-slot weights. "}
           {mode === "relative"
             ? " Relative mode measures each asset against SPY. SPY itself is blank, because SPY divided by SPY is a flat line. Crypto lookbacks are not stretched here, because the ratio only prints on equity sessions."
             : " About ±10 is a normal-strength reading. About ±20 is as strong as that asset's own history gets. EWMAC inside ±5 is no trend. Acceleration inside ±2 is flat."}

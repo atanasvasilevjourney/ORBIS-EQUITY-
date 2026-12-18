@@ -326,6 +326,8 @@ The same reading can rotate a paper book across classes. A class in **trend** ta
 PYTHONPATH=. python3 -m pipeline.research.class_rotation_backtest
 ```
 
+The live paper book is a separate module at `/class` and `GET /api/class`. It uses the equal-slot rule on six classes (SPY, TLT, GLD, DBC, UUP, BTC-USD) and the same five-year daily history as `/diagnostics`, including the crypto lookback stretch, so today's posture matches the trend page. CASH stays the stock book. The longer study is `class_rotation_backtest`. Not investment advice.
+
 ## Factor Scores
 
 Computed nightly by `pipeline/compute/factor_scores.py`:

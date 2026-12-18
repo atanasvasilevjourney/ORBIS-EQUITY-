@@ -23,6 +23,7 @@ const NAV_MORE = [
   { href: "/triangle", label: "TRI", title: "Research sleeve" },
   { href: "/trend-band", label: "BAND", title: "Research — pb_ema band heuristic (not the 200 EMA watchlist)" },
   { href: "/cash", label: "CASH", title: "Research sleeve" },
+  { href: "/class", label: "CLASS", title: "Trend diagnostic class book" },
   { href: "/factors", label: "FACTORS", title: "Factor investing desk" },
   { href: "/fundamentals/screener", label: "FA SCR", title: "Factor screener" },
   { href: "/health", label: "HEALTH", title: "Health Care factor view" },
