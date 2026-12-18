@@ -23,6 +23,7 @@ import {
   readClassBookLedger,
   writeClassBookLedger,
 } from "@/lib/classBookLedger";
+import type { ClassRiskProfile } from "@/lib/classRotationProfiles";
 
 export const CLASS_EQUITY = 100_000;
 export const CLASS_GROSS = 0.9;
@@ -67,6 +68,33 @@ export function classPosture(ewmac: number | null, accel: number | null): ClassP
   if (ewmac > EWMAC_FLAT && accel < -ACCEL_FLAT) return "fading";
   if (ewmac < -EWMAC_FLAT || (Math.abs(ewmac) <= EWMAC_FLAT && accel < -ACCEL_FLAT)) return "cash";
   return "base";
+}
+
+function slotScore(label: string): number {
+  if (label === "trend") return 1;
+  if (label === "fading") return CLASS_FADE;
+  return 0;
+}
+
+function waterfillUniform(raw: Record<string, number>, budget: number, cap: number): Record<string, number> {
+  const caps: Record<string, number> = {};
+  for (const key of Object.keys(raw)) caps[key] = cap;
+  return waterfillCapped(raw, budget, caps);
+}
+
+/** PR #155 equal-slot weights (no BTC cap; one live class may take full budget). */
+export function classWeightsEqualSlots(labels: Record<string, string>, gross = CLASS_GROSS): Record<string, number> {
+  const scores: Record<string, number> = {};
+  for (const [key, label] of Object.entries(labels)) {
+    const score = slotScore(label);
+    if (score > 0) scores[key] = score;
+  }
+  const active = Object.keys(scores);
+  if (active.length === 0 || gross <= 0) return {};
+  const anyTrend = active.some((key) => labels[key] === "trend");
+  const budget = anyTrend ? gross : gross * CLASS_FADE;
+  const cap = active.length === 1 ? budget : Math.min(CLASS_SINGLE_CAP, budget);
+  return waterfillUniform(scores, budget, cap);
 }
 
 function ewmacScore(label: string, ewmac: number): number {
@@ -217,10 +245,42 @@ export type ClassBook = {
 
 type Lot = ClassLedgerLot;
 
+type SimulationEngine = {
+  profile: ClassRiskProfile;
+  band: number;
+  sameClose: boolean;
+  flatCostBps: number | null;
+  useBill: boolean;
+  equalSlots: boolean;
+};
+
+function engineFor(profile: ClassRiskProfile): SimulationEngine {
+  if (profile === "aggressive") {
+    return {
+      profile: "aggressive",
+      band: 0.05,
+      sameClose: true,
+      flatCostBps: 5,
+      useBill: false,
+      equalSlots: true,
+    };
+  }
+  return {
+    profile: "conservative",
+    band: CLASS_BAND,
+    sameClose: false,
+    flatCostBps: null,
+    useBill: true,
+    equalSlots: false,
+  };
+}
+
 type SimOpts = {
   band?: number;
   persist?: boolean;
   ledger?: ClassBookLedger | null;
+  profile?: ClassRiskProfile;
+  stretchCrypto?: boolean;
 };
 
 function finite(v: ForecastPoint): number | null {
@@ -264,13 +324,18 @@ type Prepared = {
   missing: boolean;
 };
 
-function prepareSeries(series: Record<string, PriceBar[] | undefined>): { prepared: Prepared[]; missingSymbols: string[] } {
+function prepareSeries(
+  series: Record<string, PriceBar[] | undefined>,
+  stretchCrypto = true,
+): { prepared: Prepared[]; missingSymbols: string[] } {
   const missingSymbols: string[] = [];
   const prepared = CLASS_ASSETS.map((asset) => {
     const bars = (series[asset.symbol] ?? []).filter((b) => b.close > 0 && Number.isFinite(b.close));
     if (bars.length < 2) missingSymbols.push(asset.symbol);
     const close = bars.map((b) => b.close);
-    const bundle = close.length ? diagnoseSeries(close, { crypto: asset.crypto }) : null;
+    const bundle = close.length
+      ? diagnoseSeries(close, { crypto: stretchCrypto && asset.crypto })
+      : null;
     const index = new Map<string, number>();
     bars.forEach((bar, i) => index.set(bar.date.slice(0, 10), i));
     return {
@@ -286,10 +351,22 @@ function prepareSeries(series: Record<string, PriceBar[] | undefined>): { prepar
   return { prepared, missingSymbols };
 }
 
-function spyCalendar(prepared: Prepared[]): string[] {
+function spyCalendar(prepared: Prepared[], requireAllForecasts: boolean): string[] {
   const spy = prepared.find((row) => row.asset.symbol === "SPY") ?? prepared.find((row) => !row.missing);
   if (!spy || spy.bars.length === 0) return [];
-  return spy.bars.map((b) => b.date.slice(0, 10));
+  if (!requireAllForecasts) return spy.bars.map((b) => b.date.slice(0, 10));
+  const out: string[] = [];
+  for (const bar of spy.bars) {
+    const day = bar.date.slice(0, 10);
+    const ready = prepared.every((cls) => {
+      if (cls.missing) return false;
+      const i = cls.index.get(day);
+      if (i == null) return false;
+      return finite(cls.ewmac[i]) != null && finite(cls.accel[i]) != null;
+    });
+    if (ready) out.push(day);
+  }
+  return out;
 }
 
 function runSimulation(
@@ -300,7 +377,8 @@ function runSimulation(
   opts: SimOpts,
   seed: ClassBookLedger | null,
 ): { book: ClassBook; ledger: ClassBookLedger } {
-  const band = opts.band ?? CLASS_BAND;
+  const engine = engineFor(opts.profile ?? "conservative");
+  const band = opts.band ?? engine.band;
   const emptyHoldings = (): ClassHolding[] =>
     CLASS_ASSETS.map((asset) => ({
       key: asset.key,
@@ -435,7 +513,7 @@ function runSimulation(
       const weight = target[asset.key] ?? 0;
       const next = weight > 0 ? (weight * equity) / px : 0;
       const delta = next - old;
-      const bps = costBpsForAsset(asset);
+      const bps = engine.flatCostBps ?? costBpsForAsset(asset);
       cost += Math.abs(delta) * px * (bps / 10_000);
       if (delta < -1e-8) {
         const reason = (labels[asset.key] ?? "cash") === "fading" ? "fading" : "cash";
@@ -472,7 +550,12 @@ function runSimulation(
     }
     const target: Record<string, number> = {};
     for (const asset of CLASS_ASSETS) target[asset.key] = 0;
-    if (readyCount > 0) Object.assign(target, classWeights(labels, ewmacMap));
+    if (readyCount > 0) {
+      Object.assign(
+        target,
+        engine.equalSlots ? classWeightsEqualSlots(labels) : classWeights(labels, ewmacMap),
+      );
+    }
     return { labels, price, detail, target, ewmacMap };
   };
 
@@ -489,7 +572,7 @@ function runSimulation(
     return current;
   };
 
-  if (!seed && startIdx <= 1 && calendar.length >= 2) {
+  if (!engine.sameClose && !seed && startIdx <= 1 && calendar.length >= 2) {
     const day0 = calendar[0];
     const t0 = targetFor(day0);
     const current0 = weightsAtClose(day0, equity);
@@ -499,7 +582,51 @@ function runSimulation(
     }
   }
 
-  for (let step = startIdx; step < calendar.length; step++) {
+  const loopFrom = engine.sameClose ? 0 : startIdx;
+
+  for (let step = loopFrom; step < calendar.length - (engine.sameClose ? 1 : 0); step++) {
+    if (engine.sameClose) {
+      const day = calendar[step];
+      const nxt = calendar[step + 1];
+      const snap = targetFor(day);
+      const current = weightsAtClose(day, equity);
+      const moved =
+        step === 0 ||
+        CLASS_ASSETS.some((asset) => Math.abs((current[asset.key] ?? 0) - (snap.target[asset.key] ?? 0)) >= band);
+      let cost = 0;
+      if (moved) {
+        cost = rebalance(day, snap.target, snap.price, snap.labels);
+        if (cost > 0) {
+          rebalances += 1;
+          totalCostsUsd += cost;
+        }
+      }
+      let held = 0;
+      let dayPnl = 0;
+      for (const [key, sh] of Object.entries(shares)) {
+        const px0 = snap.price[key];
+        const row = quote(key, nxt);
+        const px1 = row?.px;
+        if (px0) held += sh * px0;
+        if (px0 && px1) dayPnl += sh * (px1 - px0);
+      }
+      if (engine.useBill) {
+        const billRet = billReturns.get(nxt) ?? 0;
+        const cashPct = equity > 0 ? Math.max(0, 1 - held / equity) : 1;
+        dayPnl += equity * cashPct * billRet;
+      }
+      const base = Math.max(equity, 1);
+      exposures.push(held / base);
+      equity = equity + dayPnl - cost;
+      rets.push((dayPnl - cost) / base);
+      const month = nxt.slice(0, 7);
+      if (month !== lastMonth) {
+        monthly.push({ date: nxt, equity });
+        lastMonth = month;
+      }
+      continue;
+    }
+
     const day = calendar[step];
     const prev = calendar[step - 1];
 
@@ -525,9 +652,11 @@ function runSimulation(
       if (px0) held += sh * px0;
       if (px0 && px1) dayPnl += sh * (px1 - px0);
     }
-    const billRet = billReturns.get(day) ?? 0;
-    const cashPct = equity > 0 ? Math.max(0, 1 - held / equity) : 1;
-    dayPnl += equity * cashPct * billRet;
+    if (engine.useBill) {
+      const billRet = billReturns.get(day) ?? 0;
+      const cashPct = equity > 0 ? Math.max(0, 1 - held / equity) : 1;
+      dayPnl += equity * cashPct * billRet;
+    }
 
     const base = Math.max(equity, 1);
     exposures.push(held / base);
@@ -639,11 +768,13 @@ export function simulateClassBook(
   series: Record<string, PriceBar[] | undefined>,
   opts: SimOpts & { billBars?: PriceBar[] } = {},
 ): ClassBook {
-  const { prepared, missingSymbols } = prepareSeries(series);
-  const calendar = spyCalendar(prepared);
-  const billReturns = buildDailyReturns(opts.billBars);
+  const profile = opts.profile ?? "conservative";
+  const stretch = opts.stretchCrypto ?? profile === "conservative";
+  const { prepared, missingSymbols } = prepareSeries(series, stretch);
+  const calendar = spyCalendar(prepared, profile === "aggressive");
+  const billReturns = engineFor(profile).useBill ? buildDailyReturns(opts.billBars) : new Map();
   const seed = opts.ledger ?? null;
-  return runSimulation(prepared, calendar, billReturns, missingSymbols, opts, seed).book;
+  return runSimulation(prepared, calendar, billReturns, missingSymbols, { ...opts, profile }, seed).book;
 }
 
 export async function simulateClassBookPersisted(
@@ -651,10 +782,17 @@ export async function simulateClassBookPersisted(
   billBars?: PriceBar[],
 ): Promise<ClassBook> {
   const ledger = await readClassBookLedger();
-  const { prepared, missingSymbols } = prepareSeries(series);
-  const calendar = spyCalendar(prepared);
+  const { prepared, missingSymbols } = prepareSeries(series, true);
+  const calendar = spyCalendar(prepared, false);
   const billReturns = buildDailyReturns(billBars);
-  const { book, ledger: next } = runSimulation(prepared, calendar, billReturns, missingSymbols, { persist: true, ledger }, ledger);
+  const { book, ledger: next } = runSimulation(
+    prepared,
+    calendar,
+    billReturns,
+    missingSymbols,
+    { persist: true, ledger, profile: "conservative" },
+    ledger,
+  );
   if (book.end) {
     await writeClassBookLedger(next);
   }

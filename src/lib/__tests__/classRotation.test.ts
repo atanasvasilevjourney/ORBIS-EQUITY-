@@ -4,6 +4,7 @@ import {
   CLASS_SINGLE_CAP,
   classPosture,
   classWeights,
+  classWeightsEqualSlots,
   simulateClassBook,
 } from "@/lib/classRotation";
 import type { PriceBar } from "@/lib/trendDiagnostics";
@@ -32,6 +33,10 @@ describe("class rotation weights", () => {
   it("cuts a fading class in half when it is the only live sleeve", () => {
     const weights = classWeights({ equities: "fading" }, { equities: 10 });
     expect(weights.equities).toBeCloseTo(0.45);
+  });
+
+  it("lets aggressive equal slots use the gross budget on one trend", () => {
+    expect(classWeightsEqualSlots({ equities: "trend", gold: "cash" })).toEqual({ equities: 0.9 });
   });
 
   it("holds cash when nothing is trending or fading", () => {

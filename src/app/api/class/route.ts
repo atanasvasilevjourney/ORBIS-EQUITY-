@@ -11,15 +11,19 @@ import {
   CLASS_GROSS,
   CLASS_SINGLE_CAP,
   CLASS_YAHOO_RANGE,
+  simulateClassBook,
   simulateClassBookPersisted,
+  type ClassBook,
 } from "@/lib/classRotation";
+import {
+  CLASS_RESEARCH_BENCHMARKS,
+  CLASS_RISK_PROFILES,
+  type ClassRiskProfile,
+} from "@/lib/classRotationProfiles";
 import { fetchYahooDaily } from "@/lib/yahooDaily";
 import type { PriceBar } from "@/lib/trendDiagnostics";
 
 export const revalidate = 600;
-
-const DISCLAIMER =
-  "Paper class book on ten-year daily history aligned with /diagnostics. Active classes are sized by EWMAC strength with BTC capped at 20% and every class at 50%. Idle cash earns BIL daily return. Signal at the close; fills execute the next session (10 bps ETFs, 22.5 bps BTC). Not investment advice.";
 
 type ApiCache = { expires: number; body: Record<string, unknown> };
 let responseCache: ApiCache | null = null;
@@ -61,46 +65,9 @@ async function loadSeries(): Promise<{
   return { series, missing, stale };
 }
 
-export async function GET() {
-  const now = Date.now();
-  if (responseCache && responseCache.expires > now) {
-    return NextResponse.json(responseCache.body);
-  }
-
-  const { series, missing, stale } = await loadSeries();
-  const billBars = await fetchYahooDaily(CLASS_CASH_YIELD_SYMBOL, CLASS_YAHOO_RANGE);
-  const billSeries: PriceBar[] =
-    billBars.length >= 2
-      ? billBars.map((bar) => ({
-          date: bar.date,
-          open: bar.open,
-          high: bar.high,
-          low: bar.low,
-          close: bar.close,
-        }))
-      : [];
-
-  const book = await simulateClassBookPersisted(series, billSeries.length ? billSeries : undefined);
-
-  const body = {
-    disclaimer: DISCLAIMER,
-    missing: Array.from(new Set(missing.concat(book.missingSymbols))),
-    stale,
-    source: "Yahoo Finance daily, adjusted",
-    cashYieldSource: book.cashYieldSource,
-    config: {
-      equityStart: CLASS_EQUITY,
-      gross: CLASS_GROSS,
-      classCap: CLASS_SINGLE_CAP,
-      btcCap: CLASS_BTC_CAP,
-      band: CLASS_BAND,
-      bandAltCompared: CLASS_BAND_ALT,
-      costBpsEtf: CLASS_COST_BPS_ETF,
-      costBpsCrypto: CLASS_COST_BPS_CRYPTO,
-      sizing: "ewmac-strength",
-      execution: "next-session-close",
-      historyRange: CLASS_YAHOO_RANGE,
-    },
+function serializeBook(book: ClassBook, profile: ClassRiskProfile) {
+  return {
+    meta: CLASS_RISK_PROFILES[profile],
     summary: {
       start: book.start,
       asOf: book.end,
@@ -141,6 +108,63 @@ export async function GET() {
       returnPct: round(trade.returnPct, 2),
     })),
     monthly: book.monthly.map((point) => ({ date: point.date, equity: round(point.equity) })),
+  };
+}
+
+export async function GET() {
+  const now = Date.now();
+  if (responseCache && responseCache.expires > now) {
+    return NextResponse.json(responseCache.body);
+  }
+
+  const { series, missing, stale } = await loadSeries();
+  const billBars = await fetchYahooDaily(CLASS_CASH_YIELD_SYMBOL, CLASS_YAHOO_RANGE);
+  const billSeries: PriceBar[] =
+    billBars.length >= 2
+      ? billBars.map((bar) => ({
+          date: bar.date,
+          open: bar.open,
+          high: bar.high,
+          low: bar.low,
+          close: bar.close,
+        }))
+      : [];
+
+  const conservative = await simulateClassBookPersisted(series, billSeries.length ? billSeries : undefined);
+  const aggressive = simulateClassBook(series, {
+    profile: "aggressive",
+    billBars: billSeries.length ? billSeries : undefined,
+    stretchCrypto: false,
+  });
+
+  const body = {
+    disclaimer:
+      "Paper class rotation on the same macro classes as /diagnostics. Pick Investor (safe exposure) or Quant (high appetite). Research benchmarks are ~10y backtests; live marks follow each rule set. Not investment advice.",
+    missing: Array.from(new Set(missing.concat(conservative.missingSymbols, aggressive.missingSymbols))),
+    stale,
+    source: "Yahoo Finance daily, adjusted",
+    cashYieldSource: conservative.cashYieldSource,
+    research: CLASS_RESEARCH_BENCHMARKS,
+    config: {
+      equityStart: CLASS_EQUITY,
+      gross: CLASS_GROSS,
+      classCap: CLASS_SINGLE_CAP,
+      btcCap: CLASS_BTC_CAP,
+      band: CLASS_BAND,
+      bandAltCompared: CLASS_BAND_ALT,
+      costBpsEtf: CLASS_COST_BPS_ETF,
+      costBpsCrypto: CLASS_COST_BPS_CRYPTO,
+      historyRange: CLASS_YAHOO_RANGE,
+    },
+    profiles: {
+      conservative: serializeBook(conservative, "conservative"),
+      aggressive: serializeBook(aggressive, "aggressive"),
+    },
+    // Legacy single-book fields (Investor / safe) for older clients
+    summary: serializeBook(conservative, "conservative").summary,
+    holdings: serializeBook(conservative, "conservative").holdings,
+    journal: serializeBook(conservative, "conservative").journal,
+    monthly: serializeBook(conservative, "conservative").monthly,
   };
 
   responseCache = { expires: now + 600_000, body };
