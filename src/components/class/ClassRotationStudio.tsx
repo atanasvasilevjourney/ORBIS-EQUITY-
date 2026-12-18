@@ -152,22 +152,22 @@ export function ClassRotationStudio({ embedded = false }: Props) {
   const research = data?.research ?? CLASS_RESEARCH_BENCHMARKS;
 
   const compareCards = useMemo(
-    () => [
-      {
-        id: "aggressive" as const,
-        title: CLASS_RISK_PROFILES.aggressive.title,
-        researchEnd: research.aggressive.equityEnd,
-        live: data?.profiles?.aggressive?.summary.equity,
-        maxDd: research.aggressive.maxDrawdown,
-      },
-      {
-        id: "conservative" as const,
-        title: CLASS_RISK_PROFILES.conservative.title,
-        researchEnd: research.conservative.equityEnd,
-        live: data?.profiles?.conservative?.summary.equity,
-        maxDd: research.conservative.maxDrawdown,
-      },
-    ],
+    () =>
+      (["aggressive", "conservative"] as const).map((id) => {
+        const bench = research[id];
+        return {
+          id,
+          title: CLASS_RISK_PROFILES[id].title,
+          researchEnd: bench.equityEnd,
+          live: data?.profiles?.[id]?.summary.equity,
+          cagr: bench.cagr,
+          sharpe: bench.sharpe,
+          volatility: bench.volatility,
+          maxDd: bench.maxDrawdown,
+          rebalances: bench.rebalances,
+          costsUsd: bench.costsUsd,
+        };
+      }),
     [data, research],
   );
 
@@ -217,7 +217,7 @@ export function ClassRotationStudio({ embedded = false }: Props) {
         <p className="text-[12px] text-[var(--text-secondary)] mt-1 max-w-3xl">
           Same six macro classes as the trend diagnostic. <strong>High risk</strong> chases paper upside with concentrated
           slots; <strong>Safe</strong> uses capped sleeves, treasury yield on cash, and next-day execution. Research
-          ending equity ({research.window}) is the long-run backtest; live marks below use today’s rules.
+          ending equity on a shared research window ({research.window}) — same $100k start; live marks below use today’s rules.
         </p>
         <div className="mt-4 grid gap-3 sm:grid-cols-2">
           {compareCards.map((card) => (
@@ -233,9 +233,14 @@ export function ClassRotationStudio({ embedded = false }: Props) {
             >
               <p className="text-sm font-semibold">{card.title}</p>
               <p className="text-2xl font-display mt-2 tabular-nums">{usd(card.researchEnd, 0)}</p>
-              <p className="text-[11px] text-[var(--text-muted)] mt-1">Research {research.window}</p>
-              <p className="text-[12px] mt-2" style={{ color: pnlColor(card.maxDd) }}>
-                Max DD {pct(card.maxDd, 1)}
+              <p className="text-[11px] text-[var(--text-muted)] mt-1">
+                Research {research.start} → {research.end}
+              </p>
+              <p className="text-[11px] text-[var(--text-secondary)] mt-2 tabular-nums">
+                CAGR {pct(card.cagr)} · Sharpe {card.sharpe.toFixed(2)} · Vol {pct(card.volatility)}
+              </p>
+              <p className="text-[12px] mt-1" style={{ color: pnlColor(card.maxDd) }}>
+                Max DD {pct(card.maxDd, 1)} · {card.rebalances} rebal · costs {usd(card.costsUsd, 0)}
               </p>
               {card.live != null && (
                 <p className="text-[11px] text-[var(--text-secondary)] mt-1">Live paper {usd(card.live, 0)}</p>
@@ -244,7 +249,8 @@ export function ClassRotationStudio({ embedded = false }: Props) {
           ))}
         </div>
         <p className="text-[10px] font-terminal text-[var(--text-muted)] mt-3">
-          SPY buy &amp; hold benchmark · research end {usd(research.spyBuyHold.equityEnd, 0)} · DD{" "}
+          SPY buy &amp; hold · {research.start} → {research.end} · end {usd(research.spyBuyHold.equityEnd, 0)} · CAGR{" "}
+          {pct(research.spyBuyHold.cagr)} · Sharpe {research.spyBuyHold.sharpe.toFixed(2)} · DD{" "}
           {pct(research.spyBuyHold.maxDrawdown, 1)}
         </p>
       </section>

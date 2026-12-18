@@ -139,7 +139,7 @@ export async function GET() {
 
   const body = {
     disclaimer:
-      "Paper class rotation on the same macro classes as /diagnostics. Pick Safe or High risk. Research benchmarks are ~10y backtests; live marks follow each rule set. Not investment advice.",
+      "Paper class rotation on the same macro classes as /diagnostics. Pick Safe or High risk. Research benchmarks share one backtest window (2017-05-09 → 2026-12-18); live marks follow each rule set. Not investment advice.",
     missing: Array.from(new Set(missing.concat(conservative.missingSymbols, aggressive.missingSymbols))),
     stale,
     source: "Yahoo Finance daily, adjusted",

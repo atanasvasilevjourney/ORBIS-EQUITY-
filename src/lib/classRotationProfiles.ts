@@ -39,27 +39,37 @@ export const CLASS_RISK_PROFILES: Record<ClassRiskProfile, ClassProfileMeta> = {
   },
 };
 
-/** ~10y research ending equity (legacy vs combined), not live marks. */
+/** Fair-window research (pipeline/research/class_rotation_backtest.json → comparison.fair_window). */
 export const CLASS_RESEARCH_BENCHMARKS = {
-  window: "~10y paper backtest",
+  start: "2017-05-09",
+  end: "2026-12-18",
+  window: "2017-05-09 → 2026-12-18",
   aggressive: {
-    equityEnd: 908_969,
-    cagr: 0.2476,
-    sharpe: 1.552,
+    equityEnd: 756_532,
+    cagr: 0.2349,
+    sharpe: 1.497,
+    volatility: 0.1483,
     maxDrawdown: -0.1808,
-    rebalances: 493,
+    rebalances: 468,
+    costsUsd: 38_817,
   },
   conservative: {
-    equityEnd: 448_553,
+    equityEnd: 448_627,
     cagr: 0.1695,
-    sharpe: 1.323,
+    sharpe: 1.324,
+    volatility: 0.1241,
     maxDrawdown: -0.1362,
     rebalances: 440,
+    costsUsd: 37_609,
   },
   spyBuyHold: {
-    equityEnd: 376_139,
-    cagr: 0.142,
+    equityEnd: 352_009,
+    cagr: 0.1402,
+    sharpe: 0.801,
+    volatility: 0.1855,
     maxDrawdown: -0.3374,
+    rebalances: 1,
+    costsUsd: 100,
   },
 } as const;
 

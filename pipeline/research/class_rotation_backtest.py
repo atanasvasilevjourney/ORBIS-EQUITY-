@@ -496,6 +496,41 @@ def _calendar(required: list[dict], all_required: bool) -> list[str]:
     return dates
 
 
+def _calendar_fair_compare(six_stretch: list[dict], six_legacy: list[dict]) -> list[str]:
+    """Sessions where every class has a forecast for both Safe (stretch) and High risk (legacy) rules."""
+    stretch_days = _calendar(six_stretch, all_required=True)
+    out: list[str] = []
+    for day in stretch_days:
+        legacy_ok = True
+        for cls in six_legacy:
+            i = cls["index"].get(day)
+            if i is None or not math.isfinite(cls["ewmac"][i]) or not math.isfinite(cls["accel"][i]):
+                legacy_ok = False
+                break
+        if legacy_ok:
+            out.append(day)
+    if len(out) < 252:
+        raise RuntimeError(f"fair compare calendar too short: {len(out)}")
+    return out
+
+
+def _fair_row(book: dict) -> dict:
+    net = book["net"]
+    return {
+        "start": book["start"],
+        "end": book["end"],
+        "equity_start": EQUITY,
+        "equity_end": book["equity_end"],
+        "cagr": net["cagr"],
+        "sharpe": net["sharpe"],
+        "volatility": net["volatility"],
+        "max_drawdown": net["max_drawdown"],
+        "rebalances": book["rebalances"],
+        "costs_usd": book.get("costs_usd"),
+        "bars": net.get("bars"),
+    }
+
+
 def _slice_metrics(book: dict, start: str, end: str) -> dict:
     dates = book["dates"]
     if not dates:
@@ -554,8 +589,10 @@ def main() -> None:
     four = [cls for cls in six if cls["key"] in {row[0] for row in FOUR_CLASSES}]
     calendar = _calendar(six_legacy_data, all_required=True)
     calendar_new = _calendar(six, all_required=True)
+    calendar_common = _calendar_fair_compare(six, six_legacy_data)
     print(f"Calendar legacy {calendar[0]} → {calendar[-1]} ({len(calendar)} sessions)")
     print(f"Calendar aligned  {calendar_new[0]} → {calendar_new[-1]} ({len(calendar_new)} sessions)")
+    print(f"Calendar fair     {calendar_common[0]} → {calendar_common[-1]} ({len(calendar_common)} sessions)")
 
     legacy = RunConfig(
         band=0.05,
@@ -568,8 +605,13 @@ def main() -> None:
     band_alt = RunConfig(band=REBALANCE_BAND_ALT)
     current = RunConfig(band=REBALANCE_BAND)
 
+    spy_static_cfg = RunConfig(band=1.0, legacy_same_close=True, legacy_flat_cash=True)
+    fair_high_risk = run_book_original(six_legacy_data, calendar_common, mode="rotation", risk="equal")
+    fair_safe = run_book(six, calendar_common, bill, mode="rotation", cfg=current)
+    fair_spy = run_book([by_symbol["SPY"]], calendar_common, bill, mode="static", cfg=spy_static_cfg)
+
     books = {
-        "spy": run_book([by_symbol["SPY"]], calendar, bill, mode="static", cfg=RunConfig(band=1.0, legacy_same_close=True)),
+        "spy": run_book([by_symbol["SPY"]], calendar, bill, mode="static", cfg=spy_static_cfg),
         "rotate_six_equal_legacy": run_book_original(six_legacy_data, calendar, mode="rotation", risk="equal"),
         "rotate_six_ewmac_band75": run_book(six, calendar_new, bill, mode="rotation", cfg=current),
         "rotate_six_ewmac_band10": run_book(six, calendar_new, bill, mode="rotation", cfg=band_alt),
@@ -581,24 +623,27 @@ def main() -> None:
     comparison = {
         "calendar_legacy": {"start": calendar[0], "end": calendar[-1]},
         "calendar_aligned_crypto": {"start": calendar_new[0], "end": calendar_new[-1]},
+        "fair_window": {
+            "calendar": {"start": calendar_common[0], "end": calendar_common[-1], "sessions": len(calendar_common)},
+            "note": "Safe, High risk, and SPY B&H each start at $100,000 on the same first session.",
+            "high_risk": _fair_row(fair_high_risk),
+            "safe": _fair_row(fair_safe),
+            "spy_buy_hold": _fair_row(fair_spy),
+        },
         "ten_year": {
-            "legacy_equal_slots": _public(books["rotate_six_equal_legacy"], six_legacy_data)["net"]
-            | {"equity_end": books["rotate_six_equal_legacy"]["equity_end"], "rebalances": books["rotate_six_equal_legacy"]["rebalances"], "costs_usd": books["rotate_six_equal_legacy"]["costs_usd"]},
-            "combined_ewmac_next_day": _public(books["rotate_six_equal"], six)["net"]
-            | {"equity_end": books["rotate_six_equal"]["equity_end"], "rebalances": books["rotate_six_equal"]["rebalances"], "costs_usd": books["rotate_six_equal"]["costs_usd"]},
-            "ewmac_band_7_5pct": _public(books["rotate_six_ewmac_band75"], six)["net"]
-            | {"equity_end": books["rotate_six_ewmac_band75"]["equity_end"], "rebalances": books["rotate_six_ewmac_band75"]["rebalances"], "costs_usd": books["rotate_six_ewmac_band75"]["costs_usd"]},
+            "high_risk": _fair_row(fair_high_risk),
+            "safe": _fair_row(fair_safe),
+            "spy_buy_hold": _fair_row(fair_spy),
+            "legacy_equal_slots": _fair_row(fair_high_risk),
+            "combined_ewmac_next_day": _fair_row(fair_safe),
+            "ewmac_band_7_5pct": _fair_row(fair_safe),
             "ewmac_band_10pct": _public(books["rotate_six_ewmac_band10"], six)["net"]
             | {"equity_end": books["rotate_six_ewmac_band10"]["equity_end"], "rebalances": books["rotate_six_ewmac_band10"]["rebalances"], "costs_usd": books["rotate_six_ewmac_band10"]["costs_usd"]},
-            "spy_buy_hold": _public(books["spy"], [by_symbol["SPY"]])["net"]
-            | {"equity_end": books["spy"]["equity_end"]},
         },
         "dec_2022_to_dec_2026": {
-            "legacy_equal_slots": _slice_metrics(books["rotate_six_equal_legacy"], WINDOW_RECENT_START, WINDOW_END),
-            "combined_ewmac_next_day": _slice_metrics(books["rotate_six_equal"], WINDOW_RECENT_START, WINDOW_END),
-            "ewmac_band_7_5pct": _slice_metrics(books["rotate_six_ewmac_band75"], WINDOW_RECENT_START, WINDOW_END),
-            "ewmac_band_10pct": _slice_metrics(books["rotate_six_ewmac_band10"], WINDOW_RECENT_START, WINDOW_END),
-            "spy_buy_hold": _slice_metrics(books["spy"], WINDOW_RECENT_START, WINDOW_END),
+            "high_risk": _slice_metrics(fair_high_risk, WINDOW_RECENT_START, WINDOW_END),
+            "safe": _slice_metrics(fair_safe, WINDOW_RECENT_START, WINDOW_END),
+            "spy_buy_hold": _slice_metrics(fair_spy, WINDOW_RECENT_START, WINDOW_END),
         },
         "band_choice": "Kept 7.5 percentage-point band (10pp rebalanced less often with marginally lower ending equity in this run).",
         "cash_yield_source": f"Yahoo Finance daily adjusted close, {CASH_SYMBOL}",
