@@ -31,6 +31,7 @@ BREAKOUT_LOOKBACKS = (20, 40, 80, 160)
 ACCEL_HORIZONS = (16, 32, 64)
 VOL_WINDOW = 35
 MIN_OBS = 252
+CALENDAR_STRETCH = 365.0 / 252.0
 FORECAST_TARGET = 10.0
 FORECAST_CAP = 20.0
 EWMAC_FLAT = 5.0
@@ -47,6 +48,7 @@ FADE_MULT = 0.50
 # classes share it, and none of them can exceed the multi-class cap.
 ROTATION_GROSS = 0.90
 ROTATION_MULTI_CAP = 0.50
+ROTATION_BTC_CAP = 0.20
 
 
 def ema_pine(values: np.ndarray, period: int) -> np.ndarray:
@@ -74,6 +76,12 @@ def _scale(raw: np.ndarray, min_obs: int = MIN_OBS) -> np.ndarray:
             scaled = float(v) * ((FORECAST_TARGET * count) / sum_abs)
             out[i] = max(-FORECAST_CAP, min(FORECAST_CAP, scaled))
     return out
+
+
+def stretch_lookback(length: int, crypto: bool) -> int:
+    if not crypto or length <= 0:
+        return length
+    return max(1, int(round(length * CALENDAR_STRETCH)))
 
 
 def _vol(close: np.ndarray, window: int = VOL_WINDOW) -> np.ndarray:
@@ -112,13 +120,13 @@ def _average(rows: list[np.ndarray]) -> np.ndarray:
     return out
 
 
-def diagnose_close(close: np.ndarray) -> dict[str, np.ndarray]:
+def diagnose_close(close: np.ndarray, *, crypto: bool = False) -> dict[str, np.ndarray]:
     x = np.asarray(close, dtype=float)
-    vol = _vol(x)
+    vol = _vol(x, stretch_lookback(VOL_WINDOW, crypto))
     ewmac_rows = []
     for fast, slow in EWMAC_PAIRS:
-        ef = ema_pine(x, fast)
-        es = ema_pine(x, slow)
+        ef = ema_pine(x, stretch_lookback(fast, crypto))
+        es = ema_pine(x, stretch_lookback(slow, crypto))
         raw = np.full(x.size, np.nan)
         for i in range(x.size):
             if math.isfinite(ef[i]) and math.isfinite(es[i]) and math.isfinite(vol[i]) and vol[i] > 0:
@@ -128,8 +136,9 @@ def diagnose_close(close: np.ndarray) -> dict[str, np.ndarray]:
 
     breakout_rows = []
     for lookback in BREAKOUT_LOOKBACKS:
-        raw = _breakout_raw(x, lookback)
-        smooth = max(1, lookback // 4)
+        lb = stretch_lookback(lookback, crypto)
+        raw = _breakout_raw(x, lb)
+        smooth = max(1, lb // 4)
         # Smooth only the valid run, matching emaOnValidRun.
         start = next((i for i, v in enumerate(raw) if math.isfinite(v)), None)
         smoothed = np.full(x.size, np.nan)
@@ -143,10 +152,11 @@ def diagnose_close(close: np.ndarray) -> dict[str, np.ndarray]:
 
     accel_rows = []
     for horizon in ACCEL_HORIZONS:
+        hz = stretch_lookback(horizon, crypto)
         raw = np.full(x.size, np.nan)
-        for i in range(horizon, x.size):
+        for i in range(hz, x.size):
             if math.isfinite(ewmac[i]) and math.isfinite(ewmac[i - horizon]):
-                raw[i] = ewmac[i] - ewmac[i - horizon]
+                raw[i] = ewmac[i] - ewmac[i - hz]
         accel_rows.append(raw)
     accel = _scale(_average(accel_rows))
     combined = np.full(x.size, np.nan)
@@ -220,36 +230,63 @@ def slot_score(label: str) -> float:
     return 0.0
 
 
+def ewmac_score(label: str, ewmac: float) -> float:
+    if not math.isfinite(ewmac) or ewmac <= 0:
+        return 0.0
+    if label == "trend":
+        return float(ewmac)
+    if label == "fading":
+        return float(ewmac) * FADE_MULT
+    return 0.0
+
+
 def rotation_weights(
     labels: dict[str, str],
+    ewmac: dict[str, float] | None = None,
     vols: dict[str, float] | None = None,
     *,
     gross: float = ROTATION_GROSS,
     multi_cap: float = ROTATION_MULTI_CAP,
+    btc_cap: float = ROTATION_BTC_CAP,
+    legacy_equal: bool = False,
+    legacy_single_full: bool = False,
+    apply_btc_cap: bool = True,
 ) -> dict[str, float]:
-    """Long-only weights from each class's diagnostic posture.
-
-    ``vols`` are annualized volatilities. When every active class has a
-    positive finite vol, slots are split by score / vol. Otherwise the
-    split follows the slot score alone. Leftover budget after the cap
-    stays in cash. Weights are fractions of equity and sum to at most
-    ``gross``.
-    """
-    scores = {key: slot_score(label) for key, label in labels.items()}
+    """Long-only weights from each class posture and EWMAC strength."""
+    scores: dict[str, float] = {}
+    for key, label in labels.items():
+        if legacy_equal:
+            score = slot_score(label)
+        else:
+            val = (ewmac or {}).get(key, float("nan"))
+            score = ewmac_score(label, float(val)) if ewmac is not None else slot_score(label)
+        if score > 0:
+            scores[key] = score
     scores = {key: score for key, score in scores.items() if score > 0}
     if not scores or gross <= 0:
         return {}
     any_trend = any(labels.get(key) == "trend" for key in scores)
     budget = gross if any_trend else gross * FADE_MULT
-    use_vol = vols is not None and all(
+    if legacy_equal and vols is not None and all(
         math.isfinite(vols.get(key, float("nan"))) and vols[key] > 0 for key in scores
-    )
-    raw = {key: (score / vols[key] if use_vol else score) for key, score in scores.items()}
-    cap = budget if len(scores) == 1 else min(multi_cap, budget)
-    return _waterfill(raw, budget, cap)
+    ):
+        raw = {key: scores[key] / vols[key] for key in scores}
+    else:
+        raw = dict(scores)
+    if legacy_single_full and len(scores) == 1:
+        only = next(iter(scores))
+        caps = {only: budget}
+    else:
+        caps = {
+            key: (
+                (min(multi_cap, btc_cap) if key == "crypto" and apply_btc_cap else multi_cap)
+            )
+            for key in scores
+        }
+    return _waterfill_capped(raw, budget, caps)
 
 
-def _waterfill(raw: dict[str, float], budget: float, cap: float) -> dict[str, float]:
+def _waterfill_capped(raw: dict[str, float], budget: float, caps: dict[str, float]) -> dict[str, float]:
     free = {key: value for key, value in raw.items() if value > 0}
     locked: dict[str, float] = {}
     for _ in range(len(free) + 1):
@@ -258,11 +295,11 @@ def _waterfill(raw: dict[str, float], budget: float, cap: float) -> dict[str, fl
         if room <= 1e-12 or total <= 0 or not free:
             break
         proposed = {key: room * value / total for key, value in free.items()}
-        offenders = [key for key, weight in proposed.items() if weight > cap + 1e-9]
+        offenders = [key for key, weight in proposed.items() if weight > caps.get(key, budget) + 1e-9]
         if not offenders:
             locked.update(proposed)
             break
         for key in offenders:
-            locked[key] = cap
+            locked[key] = caps.get(key, budget)
             free.pop(key, None)
     return {key: weight for key, weight in locked.items() if weight > 1e-8}

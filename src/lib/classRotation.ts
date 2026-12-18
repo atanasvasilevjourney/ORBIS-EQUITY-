@@ -1,30 +1,47 @@
 /**
- * CLASS desk: equal-slot rotation across the six economic classes the
- * trend diagnostic already scores.
+ * CLASS desk: EWMAC-weighted rotation across six economic classes.
  *
- * A class in trend takes a full slot, a fading class takes half a slot,
- * and a downtrend or a flat tape is cash. One live class can use 90% of
- * equity. Two or more share that budget, and no class exceeds 50%.
- * The book trades when a weight moves by 5 percentage points. Fills are
- * at the close, marked to the next close, with 5 bps per side.
+ * Trend strength sets relative weights; fading sleeves use half strength.
+ * BTC is capped at 20%; every class is capped at 50%, including a lone
+ * live sleeve. Idle cash earns short Treasury yield (BIL daily return).
  *
- * Forecasts come from the same `diagnoseSeries` the /diagnostics page uses,
- * including the crypto lookback stretch. Research paper book. Not advice.
+ * Signal at the close; fills execute the next session at asset-specific
+ * costs (10 bps ETFs, 22.5 bps BTC). Rebalance when drift exceeds 7.5 pp.
+ *
+ * Forecasts use `diagnoseSeries` with the crypto calendar stretch, matching
+ * /diagnostics. Research paper book. Not advice.
  */
 import {
   diagnoseSeries,
   type ForecastPoint,
   type PriceBar,
 } from "@/lib/trendDiagnostics";
+import {
+  CLASS_LEDGER_VERSION,
+  type ClassBookLedger,
+  type ClassLedgerLot,
+  readClassBookLedger,
+  writeClassBookLedger,
+} from "@/lib/classBookLedger";
 
 export const CLASS_EQUITY = 100_000;
 export const CLASS_GROSS = 0.9;
-export const CLASS_MULTI_CAP = 0.5;
+export const CLASS_SINGLE_CAP = 0.5;
+export const CLASS_BTC_CAP = 0.2;
 export const CLASS_FADE = 0.5;
-export const CLASS_BAND = 0.05;
-export const CLASS_COST_BPS = 5;
+export const CLASS_BAND = 0.075;
+export const CLASS_BAND_ALT = 0.1;
+export const CLASS_COST_BPS_ETF = 10;
+export const CLASS_COST_BPS_CRYPTO = 22.5;
+export const CLASS_YAHOO_RANGE = "10y";
+export const CLASS_CASH_YIELD_SYMBOL = "BIL";
 export const EWMAC_FLAT = 5;
 export const ACCEL_FLAT = 2;
+
+/** @deprecated use CLASS_SINGLE_CAP */
+export const CLASS_MULTI_CAP = CLASS_SINGLE_CAP;
+/** @deprecated use CLASS_COST_BPS_ETF */
+export const CLASS_COST_BPS = CLASS_COST_BPS_ETF;
 
 export type ClassAsset = {
   key: string;
@@ -52,13 +69,23 @@ export function classPosture(ewmac: number | null, accel: number | null): ClassP
   return "base";
 }
 
-function slotScore(label: string): number {
-  if (label === "trend") return 1;
-  if (label === "fading") return CLASS_FADE;
+function ewmacScore(label: string, ewmac: number): number {
+  if (!(ewmac > 0)) return 0;
+  if (label === "trend") return ewmac;
+  if (label === "fading") return ewmac * CLASS_FADE;
   return 0;
 }
 
-function waterfill(raw: Record<string, number>, budget: number, cap: number): Record<string, number> {
+function capForKey(key: string, singleCap: number, btcCap: number): number {
+  if (key === "crypto") return Math.min(singleCap, btcCap);
+  return singleCap;
+}
+
+function waterfillCapped(
+  raw: Record<string, number>,
+  budget: number,
+  caps: Record<string, number>,
+): Record<string, number> {
   const free: Record<string, number> = {};
   for (const [key, value] of Object.entries(raw)) {
     if (value > 0) free[key] = value;
@@ -71,13 +98,13 @@ function waterfill(raw: Record<string, number>, budget: number, cap: number): Re
     if (room <= 1e-12 || total <= 0 || Object.keys(free).length === 0) break;
     const proposed: Record<string, number> = {};
     for (const [key, value] of Object.entries(free)) proposed[key] = (room * value) / total;
-    const offenders = Object.entries(proposed).filter(([, weight]) => weight > cap + 1e-9).map(([key]) => key);
+    const offenders = Object.entries(proposed).filter(([key, weight]) => weight > (caps[key] ?? budget) + 1e-9);
     if (offenders.length === 0) {
       Object.assign(locked, proposed);
       break;
     }
-    for (const key of offenders) {
-      locked[key] = cap;
+    for (const [key] of offenders) {
+      locked[key] = caps[key] ?? budget;
       delete free[key];
     }
   }
@@ -88,23 +115,49 @@ function waterfill(raw: Record<string, number>, budget: number, cap: number): Re
   return out;
 }
 
-/** Equal-slot weights. Fractions of equity, summing to at most `gross`. */
+/** EWMAC-weighted targets. Fractions of equity, summing to at most `gross`. */
 export function classWeights(
   labels: Record<string, string>,
-  gross = CLASS_GROSS,
-  multiCap = CLASS_MULTI_CAP,
+  ewmacByKey: Record<string, number | null | undefined>,
+  opts: {
+    gross?: number;
+    singleCap?: number;
+    btcCap?: number;
+  } = {},
 ): Record<string, number> {
+  const gross = opts.gross ?? CLASS_GROSS;
+  const singleCap = opts.singleCap ?? CLASS_SINGLE_CAP;
+  const btcCap = opts.btcCap ?? CLASS_BTC_CAP;
+
   const scores: Record<string, number> = {};
   for (const [key, label] of Object.entries(labels)) {
-    const score = slotScore(label);
+    const ew = ewmacByKey[key];
+    if (ew == null || !Number.isFinite(ew)) continue;
+    const score = ewmacScore(label, ew);
     if (score > 0) scores[key] = score;
   }
   const active = Object.keys(scores);
   if (active.length === 0 || gross <= 0) return {};
   const anyTrend = active.some((key) => labels[key] === "trend");
   const budget = anyTrend ? gross : gross * CLASS_FADE;
-  const cap = active.length === 1 ? budget : Math.min(multiCap, budget);
-  return waterfill(scores, budget, cap);
+  const caps: Record<string, number> = {};
+  for (const key of active) caps[key] = capForKey(key, singleCap, btcCap);
+  return waterfillCapped(scores, budget, caps);
+}
+
+export function costBpsForAsset(asset: ClassAsset): number {
+  return asset.crypto ? CLASS_COST_BPS_CRYPTO : CLASS_COST_BPS_ETF;
+}
+
+export function buildDailyReturns(bars: PriceBar[] | undefined): Map<string, number> {
+  const out = new Map<string, number>();
+  const clean = (bars ?? []).filter((b) => b.close > 0 && Number.isFinite(b.close));
+  for (let i = 1; i < clean.length; i++) {
+    const prev = clean[i - 1].close;
+    const day = clean[i].date.slice(0, 10);
+    out.set(day, clean[i].close / prev - 1);
+  }
+  return out;
 }
 
 export type ClassHolding = {
@@ -122,6 +175,7 @@ export type ClassHolding = {
   entry: number | null;
   notional: number;
   unrealizedPnl: number;
+  dataStale?: boolean;
 };
 
 export type ClassTrade = {
@@ -154,9 +208,20 @@ export type ClassBook = {
   closedTrades: number;
   winRatePct: number | null;
   monthly: { date: string; equity: number }[];
+  rebalances: number;
+  totalCostsUsd: number;
+  missingSymbols: string[];
+  cashYieldSource: string | null;
+  ledgerVersion: number;
 };
 
-type Lot = { shares: number; entry: number; day: string };
+type Lot = ClassLedgerLot;
+
+type SimOpts = {
+  band?: number;
+  persist?: boolean;
+  ledger?: ClassBookLedger | null;
+};
 
 function finite(v: ForecastPoint): number | null {
   return v != null && Number.isFinite(v) ? v : null;
@@ -189,31 +254,53 @@ function metrics(rets: number[]): { cagr: number | null; sharpe: number | null; 
   };
 }
 
-/**
- * Walk the six classes on the SPY calendar. The last close is traded into
- * today's target and is not given a forward return.
- */
-export function simulateClassBook(series: Record<string, PriceBar[] | undefined>): ClassBook {
+type Prepared = {
+  asset: ClassAsset;
+  bars: PriceBar[];
+  close: number[];
+  index: Map<string, number>;
+  ewmac: ForecastPoint[];
+  accel: ForecastPoint[];
+  missing: boolean;
+};
+
+function prepareSeries(series: Record<string, PriceBar[] | undefined>): { prepared: Prepared[]; missingSymbols: string[] } {
+  const missingSymbols: string[] = [];
   const prepared = CLASS_ASSETS.map((asset) => {
     const bars = (series[asset.symbol] ?? []).filter((b) => b.close > 0 && Number.isFinite(b.close));
+    if (bars.length < 2) missingSymbols.push(asset.symbol);
     const close = bars.map((b) => b.close);
     const bundle = close.length ? diagnoseSeries(close, { crypto: asset.crypto }) : null;
     const index = new Map<string, number>();
     bars.forEach((bar, i) => index.set(bar.date.slice(0, 10), i));
-    return { asset, bars, close, index, ewmac: bundle?.ewmac ?? [], accel: bundle?.accel ?? [] };
+    return {
+      asset,
+      bars,
+      close,
+      index,
+      ewmac: bundle?.ewmac ?? [],
+      accel: bundle?.accel ?? [],
+      missing: bars.length < 2,
+    };
   });
+  return { prepared, missingSymbols };
+}
 
-  const calendar: string[] = [];
-  for (const bar of prepared[0].bars) {
-    const day = bar.date.slice(0, 10);
-    const ready = prepared.every((cls) => {
-      const i = cls.index.get(day);
-      if (i == null) return false;
-      return finite(cls.ewmac[i]) != null && finite(cls.accel[i]) != null;
-    });
-    if (ready) calendar.push(day);
-  }
+function spyCalendar(prepared: Prepared[]): string[] {
+  const spy = prepared.find((row) => row.asset.symbol === "SPY") ?? prepared.find((row) => !row.missing);
+  if (!spy || spy.bars.length === 0) return [];
+  return spy.bars.map((b) => b.date.slice(0, 10));
+}
 
+function runSimulation(
+  prepared: Prepared[],
+  calendar: string[],
+  billReturns: Map<string, number>,
+  missingSymbols: string[],
+  opts: SimOpts,
+  seed: ClassBookLedger | null,
+): { book: ClassBook; ledger: ClassBookLedger } {
+  const band = opts.band ?? CLASS_BAND;
   const emptyHoldings = (): ClassHolding[] =>
     CLASS_ASSETS.map((asset) => ({
       key: asset.key,
@@ -230,10 +317,27 @@ export function simulateClassBook(series: Record<string, PriceBar[] | undefined>
       entry: null,
       notional: 0,
       unrealizedPnl: 0,
+      dataStale: asset.symbol === "BTC-USD" ? missingSymbols.includes(asset.symbol) : missingSymbols.includes(asset.symbol),
     }));
 
+  const emptyLedger = (): ClassBookLedger => ({
+    version: CLASS_LEDGER_VERSION,
+    savedAt: new Date().toISOString(),
+    start: calendar[0] ?? null,
+    lastDay: calendar[0] ?? null,
+    equity: CLASS_EQUITY,
+    shares: {},
+    lots: {},
+    journal: [],
+    monthly: [],
+    rets: [],
+    exposures: [],
+    rebalances: 0,
+    totalCostsUsd: 0,
+  });
+
   if (calendar.length < 2) {
-    return {
+    const book: ClassBook = {
       start: calendar[0] ?? null,
       end: calendar[0] ?? null,
       equity: CLASS_EQUITY,
@@ -250,21 +354,42 @@ export function simulateClassBook(series: Record<string, PriceBar[] | undefined>
       closedTrades: 0,
       winRatePct: null,
       monthly: [],
+      rebalances: 0,
+      totalCostsUsd: 0,
+      missingSymbols,
+      cashYieldSource: billReturns.size ? `Yahoo daily adjusted close, ${CLASS_CASH_YIELD_SYMBOL}` : null,
+      ledgerVersion: CLASS_LEDGER_VERSION,
     };
+    return { book, ledger: emptyLedger() };
   }
 
-  let equity = CLASS_EQUITY;
-  const shares: Record<string, number> = {};
-  const lots: Record<string, Lot[]> = {};
-  const journal: ClassTrade[] = [];
-  const rets: number[] = [];
-  const exposures: number[] = [];
-  const monthly: { date: string; equity: number }[] = [];
-  let lastMonth = "";
+  let startIdx = 1;
+  let equity = seed?.equity ?? CLASS_EQUITY;
+  const shares: Record<string, number> = seed?.shares ? { ...seed.shares } : {};
+  const lots: Record<string, Lot[]> = seed?.lots
+    ? Object.fromEntries(Object.entries(seed.lots).map(([k, v]) => [k, v.map((lot) => ({ ...lot }))]))
+    : {};
+  const journal: ClassTrade[] = seed?.journal ? [...seed.journal] : [];
+  const rets: number[] = seed?.rets ? [...seed.rets] : [];
+  const exposures: number[] = seed?.exposures ? [...seed.exposures] : [];
+  const monthly: { date: string; equity: number }[] = seed?.monthly ? [...seed.monthly] : [];
+  let lastMonth = monthly.length ? monthly[monthly.length - 1].date.slice(0, 7) : "";
+  let rebalances = seed?.rebalances ?? 0;
+  let totalCostsUsd = seed?.totalCostsUsd ?? 0;
+  let pending: { signalDay: string; executeDay: string; target: Record<string, number>; labels: Record<string, string> } | null =
+    null;
 
-  const quote = (key: string, day: string): { i: number; px: number; posture: ClassPosture; ewmac: number; accel: number } | null => {
+  if (seed?.lastDay) {
+    const idx = calendar.indexOf(seed.lastDay);
+    if (idx >= 0) startIdx = Math.max(1, idx + 1);
+  }
+
+  const quote = (
+    key: string,
+    day: string,
+  ): { i: number; px: number; posture: ClassPosture; ewmac: number; accel: number } | null => {
     const cls = prepared.find((row) => row.asset.key === key);
-    if (!cls) return null;
+    if (!cls || cls.missing) return null;
     const i = cls.index.get(day);
     if (i == null) return null;
     const px = cls.close[i];
@@ -302,7 +427,7 @@ export function simulateClassBook(series: Record<string, PriceBar[] | undefined>
   };
 
   const rebalance = (day: string, target: Record<string, number>, price: Record<string, number>, labels: Record<string, string>) => {
-    let traded = 0;
+    let cost = 0;
     for (const asset of CLASS_ASSETS) {
       const px = price[asset.key];
       if (!(px > 0)) continue;
@@ -310,7 +435,8 @@ export function simulateClassBook(series: Record<string, PriceBar[] | undefined>
       const weight = target[asset.key] ?? 0;
       const next = weight > 0 ? (weight * equity) / px : 0;
       const delta = next - old;
-      traded += Math.abs(delta) * px;
+      const bps = costBpsForAsset(asset);
+      cost += Math.abs(delta) * px * (bps / 10_000);
       if (delta < -1e-8) {
         const reason = (labels[asset.key] ?? "cash") === "fading" ? "fading" : "cash";
         closeLots(asset.key, -delta, px, day, reason);
@@ -322,76 +448,108 @@ export function simulateClassBook(series: Record<string, PriceBar[] | undefined>
       if (next > 1e-8) shares[asset.key] = next;
       else delete shares[asset.key];
     }
-    return traded * (CLASS_COST_BPS / 10_000);
+    return cost;
   };
 
   const targetFor = (day: string) => {
     const labels: Record<string, string> = {};
+    const ewmacMap: Record<string, number | null> = {};
     const price: Record<string, number> = {};
     const detail: Record<string, { posture: ClassPosture; ewmac: number; accel: number; px: number }> = {};
+    let readyCount = 0;
     for (const asset of CLASS_ASSETS) {
       const row = quote(asset.key, day);
-      if (!row) continue;
+      if (!row) {
+        labels[asset.key] = prepared.find((p) => p.asset.key === asset.key)?.missing ? "warming" : "warming";
+        ewmacMap[asset.key] = null;
+        continue;
+      }
+      readyCount += 1;
       labels[asset.key] = row.posture;
+      ewmacMap[asset.key] = row.ewmac;
       price[asset.key] = row.px;
       detail[asset.key] = row;
     }
     const target: Record<string, number> = {};
     for (const asset of CLASS_ASSETS) target[asset.key] = 0;
-    Object.assign(target, classWeights(labels));
-    return { labels, price, detail, target };
+    if (readyCount > 0) Object.assign(target, classWeights(labels, ewmacMap));
+    return { labels, price, detail, target, ewmacMap };
   };
 
-  for (let step = 0; step < calendar.length - 1; step++) {
-    const day = calendar[step];
-    const nxt = calendar[step + 1];
-    const { price, target, labels } = targetFor(day);
-    const nxtPrice: Record<string, number> = {};
-    for (const asset of CLASS_ASSETS) {
-      const row = quote(asset.key, nxt);
-      if (row) nxtPrice[asset.key] = row.px;
-    }
-    const current: Record<string, number> = {};
-    if (equity > 0) {
-      for (const [key, sh] of Object.entries(shares)) {
-        const px = price[key];
-        if (px) current[key] = (sh * px) / equity;
-      }
-    }
-    const moved = step === 0 || CLASS_ASSETS.some((asset) => Math.abs((current[asset.key] ?? 0) - (target[asset.key] ?? 0)) >= CLASS_BAND);
-    let cost = 0;
-    if (moved) cost = rebalance(day, target, price, labels);
+  const startDay = seed?.start ?? calendar[0];
 
+  const weightsAtClose = (day: string, eq: number) => {
+    const current: Record<string, number> = {};
+    if (eq <= 0) return current;
+    const q = targetFor(day).price;
+    for (const [key, sh] of Object.entries(shares)) {
+      const px = q[key];
+      if (px) current[key] = (sh * px) / eq;
+    }
+    return current;
+  };
+
+  if (!seed && startIdx <= 1 && calendar.length >= 2) {
+    const day0 = calendar[0];
+    const t0 = targetFor(day0);
+    const current0 = weightsAtClose(day0, equity);
+    const drift0 = CLASS_ASSETS.some((asset) => Math.abs((current0[asset.key] ?? 0) - (t0.target[asset.key] ?? 0)) >= band);
+    if (drift0) {
+      pending = { signalDay: day0, executeDay: calendar[1], target: t0.target, labels: t0.labels };
+    }
+  }
+
+  for (let step = startIdx; step < calendar.length; step++) {
+    const day = calendar[step];
+    const prev = calendar[step - 1];
+
+    let cost = 0;
+    if (pending && pending.executeDay === day) {
+      const execPrices = targetFor(day).price;
+      const c = rebalance(day, pending.target, execPrices, pending.labels);
+      if (c > 0) {
+        rebalances += 1;
+        totalCostsUsd += c;
+      }
+      cost += c;
+      pending = null;
+    }
+
+    const prevPrices = targetFor(prev).price;
+    const dayPrices = targetFor(day).price;
     let held = 0;
     let dayPnl = 0;
     for (const [key, sh] of Object.entries(shares)) {
-      const px = price[key];
-      const nx = nxtPrice[key];
-      if (px) held += sh * px;
-      if (px && nx) dayPnl += sh * (nx - px);
+      const px0 = prevPrices[key];
+      const px1 = dayPrices[key];
+      if (px0) held += sh * px0;
+      if (px0 && px1) dayPnl += sh * (px1 - px0);
     }
+    const billRet = billReturns.get(day) ?? 0;
+    const cashPct = equity > 0 ? Math.max(0, 1 - held / equity) : 1;
+    dayPnl += equity * cashPct * billRet;
+
     const base = Math.max(equity, 1);
     exposures.push(held / base);
     equity = equity + dayPnl - cost;
     rets.push((dayPnl - cost) / base);
-    const month = nxt.slice(0, 7);
+
+    const snap = targetFor(day);
+    const current = weightsAtClose(day, equity);
+    const drifted = CLASS_ASSETS.some((asset) => Math.abs((current[asset.key] ?? 0) - (snap.target[asset.key] ?? 0)) >= band);
+    if (drifted && step < calendar.length - 1) {
+      pending = { signalDay: day, executeDay: calendar[step + 1], target: snap.target, labels: snap.labels };
+    }
+
+    const month = day.slice(0, 7);
     if (month !== lastMonth) {
-      monthly.push({ date: nxt, equity });
+      monthly.push({ date: day, equity });
       lastMonth = month;
     }
   }
 
   const lastDay = calendar[calendar.length - 1];
   const latest = targetFor(lastDay);
-  const current: Record<string, number> = {};
-  if (equity > 0) {
-    for (const [key, sh] of Object.entries(shares)) {
-      const px = latest.price[key];
-      if (px) current[key] = (sh * px) / equity;
-    }
-  }
-  const moved = CLASS_ASSETS.some((asset) => Math.abs((current[asset.key] ?? 0) - (latest.target[asset.key] ?? 0)) >= CLASS_BAND);
-  if (moved) equity -= rebalance(lastDay, latest.target, latest.price, latest.labels);
 
   const holdings: ClassHolding[] = CLASS_ASSETS.map((asset) => {
     const row = latest.detail[asset.key];
@@ -408,7 +566,7 @@ export function simulateClassBook(series: Record<string, PriceBar[] | undefined>
       key: asset.key,
       label: asset.label,
       symbol: asset.symbol,
-      posture: row?.posture ?? "warming",
+      posture: row?.posture ?? (seriesRow?.missing ? "warming" : "warming"),
       ewmac: row?.ewmac ?? null,
       accel: row?.accel ?? null,
       weight: latest.target[asset.key] ?? 0,
@@ -419,6 +577,7 @@ export function simulateClassBook(series: Record<string, PriceBar[] | undefined>
       entry,
       notional: px != null ? sh * px : 0,
       unrealizedPnl: entry != null && px != null ? (px - entry) * sh : 0,
+      dataStale: seriesRow?.missing ?? false,
     };
   });
 
@@ -428,8 +587,8 @@ export function simulateClassBook(series: Record<string, PriceBar[] | undefined>
   const stats = metrics(rets);
   const grossWeight = holdings.reduce((s, row) => s + row.weight, 0);
 
-  return {
-    start: calendar[0],
+  const book: ClassBook = {
+    start: startDay,
     end: lastDay,
     equity,
     pnlUsd: equity - CLASS_EQUITY,
@@ -445,5 +604,59 @@ export function simulateClassBook(series: Record<string, PriceBar[] | undefined>
     closedTrades: journal.length,
     winRatePct: journal.length ? (wins / journal.length) * 100 : null,
     monthly,
+    rebalances,
+    totalCostsUsd,
+    missingSymbols,
+    cashYieldSource: billReturns.size ? `Yahoo daily adjusted close, ${CLASS_CASH_YIELD_SYMBOL}` : null,
+    ledgerVersion: CLASS_LEDGER_VERSION,
   };
+
+  return {
+    book,
+    ledger: {
+      version: CLASS_LEDGER_VERSION,
+      savedAt: new Date().toISOString(),
+      start: startDay,
+      lastDay,
+      equity,
+      shares: { ...shares },
+      lots: Object.fromEntries(Object.entries(lots).map(([k, v]) => [k, v.map((lot) => ({ ...lot }))])),
+      journal: [...journal],
+      monthly: [...monthly],
+      rets: [...rets],
+      exposures: [...exposures],
+      rebalances,
+      totalCostsUsd,
+    },
+  };
+}
+
+/**
+ * Walk the six classes on the SPY calendar. Signals use the prior close;
+ * fills execute on the next session. Optionally continues a persisted ledger.
+ */
+export function simulateClassBook(
+  series: Record<string, PriceBar[] | undefined>,
+  opts: SimOpts & { billBars?: PriceBar[] } = {},
+): ClassBook {
+  const { prepared, missingSymbols } = prepareSeries(series);
+  const calendar = spyCalendar(prepared);
+  const billReturns = buildDailyReturns(opts.billBars);
+  const seed = opts.ledger ?? null;
+  return runSimulation(prepared, calendar, billReturns, missingSymbols, opts, seed).book;
+}
+
+export async function simulateClassBookPersisted(
+  series: Record<string, PriceBar[] | undefined>,
+  billBars?: PriceBar[],
+): Promise<ClassBook> {
+  const ledger = await readClassBookLedger();
+  const { prepared, missingSymbols } = prepareSeries(series);
+  const calendar = spyCalendar(prepared);
+  const billReturns = buildDailyReturns(billBars);
+  const { book, ledger: next } = runSimulation(prepared, calendar, billReturns, missingSymbols, { persist: true, ledger }, ledger);
+  if (book.end) {
+    await writeClassBookLedger(next);
+  }
+  return book;
 }

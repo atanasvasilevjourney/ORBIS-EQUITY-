@@ -132,8 +132,8 @@ export default function ClassPage() {
       <ModuleHeader
         module="MODULE 15"
         title="Class rotation"
-        description="Equal-slot paper book across equities, bonds, gold, commodities, the dollar, and crypto. The trend diagnostic decides the slot. CASH stays the stock book."
-        source="Paper · daily close"
+        description="EWMAC-weighted paper book across equities, bonds, gold, commodities, the dollar, and crypto. BTC is capped at 20%; idle cash earns BIL. Signals at the close, fills next session."
+        source="Paper · 10y history"
         accent="var(--accent-info)"
       />
 

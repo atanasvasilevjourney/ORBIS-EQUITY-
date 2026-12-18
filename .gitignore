@@ -11,6 +11,7 @@ dist/
 build/
 .vercel/
 data/cold/*.parquet
+data/class-book-ledger.json
 *.tsbuildinfo
 test-results/
 playwright-report/
