@@ -14,11 +14,9 @@ import { TosQuoteStrip } from "@/components/desk/TosQuoteStrip";
 import type { ScreenerRow } from "@/components/scoreboard/ScoreboardRow";
 import { useDeskData } from "@/components/charting-engine/useDeskData";
 import { barDate, chartWarning, selectSession, validSeries } from "@/lib/chartIntegrity";
-import { VolatilityStudyChart } from "@/components/chart/VolatilityStudyChart";
+import { VolatilityStudyHeader } from "@/components/chart/VolatilityStudyHeader";
 import { isEodStale, lastExpectedEodDate } from "@/lib/freshness";
 import type { VolatilityStudy } from "@/lib/chartVolatility";
-import type { IChartApi } from "lightweight-charts";
-import { linkTimeScales } from "@/lib/lightweightChartHost";
 
 type ChartPayload = {
   basis?: "raw" | "adjusted";
@@ -83,21 +81,8 @@ export function ChartPane({
   const warning = chart && chartWarning(chart, interval, referencePrice, sessionDate);
   const [crosshair, setCrosshair] = useState<CrosshairBar | null>(null);
   const mainChartRef = useRef<HTMLDivElement>(null);
-  const mainChartApiRef = useRef<IChartApi | null>(null);
-  const volChartApiRef = useRef<IChartApi | null>(null);
-  const linkCleanupRef = useRef<(() => void) | null>(null);
   const [mainChartHeight, setMainChartHeight] = useState(height ?? 480);
   const [mobileChart, setMobileChart] = useState(false);
-
-  const attachChartPane = (pane: "main" | "vol", api: IChartApi) => {
-    if (pane === "main") mainChartApiRef.current = api;
-    else volChartApiRef.current = api;
-    linkCleanupRef.current?.();
-    linkCleanupRef.current = null;
-    const primary = mainChartApiRef.current;
-    const secondary = volChartApiRef.current;
-    if (primary && secondary) linkCleanupRef.current = linkTimeScales(primary, secondary);
-  };
 
   useEffect(() => {
     const mq = matchMedia("(max-width: 1023px)");
@@ -114,7 +99,9 @@ export function ChartPane({
     }
     const el = mainChartRef.current;
     if (!el) return;
-    const measure = () => setMainChartHeight(Math.max(mobileChart ? 220 : 180, el.clientHeight));
+    const vol = showVolatilityStudy && chart?.interval === "1d";
+    const minH = mobileChart ? (vol ? 300 : 220) : vol ? 360 : 180;
+    const measure = () => setMainChartHeight(Math.max(minH, el.clientHeight));
     const ro = new ResizeObserver(measure);
     ro.observe(el);
     measure();
@@ -123,15 +110,10 @@ export function ChartPane({
 
   useEffect(() => {
     setCrosshair(null);
-    mainChartApiRef.current = null;
-    volChartApiRef.current = null;
-    linkCleanupRef.current?.();
-    linkCleanupRef.current = null;
   }, [symbol, interval]);
 
   const volPanel =
     showVolatilityStudy && chart?.interval === "1d" && chart.volatility && chart.candles.length >= 40;
-  const volStudyHeight = mobileChart ? 112 : 148;
 
   if (!symbol) {
     return (
@@ -212,11 +194,16 @@ export function ChartPane({
             <button type="button" onClick={retry} className="chip-link">Retry chart</button>
           </div>
         ) : (
-          <>
+          <div className="flex min-h-0 flex-1 flex-col">
+            {volPanel && chart.volatility && <VolatilityStudyHeader study={chart.volatility} />}
             <div
               ref={mainChartRef}
               className="min-h-0 min-w-0 flex-1"
-              style={fill ? { minHeight: mobileChart ? 220 : 180 } : { height: mainChartHeight }}
+              style={
+                fill
+                  ? { minHeight: mobileChart ? (volPanel ? 300 : 220) : volPanel ? 360 : 180 }
+                  : { height: mainChartHeight }
+              }
             >
               <TradingChart
                 candles={chart?.candles ?? []}
@@ -224,22 +211,14 @@ export function ChartPane({
                 swing={chart?.interval === "1d" ? chart?.swing : undefined}
                 vwapSession={chart?.interval === "5m" ? chart?.vwapSession : undefined}
                 vwapAnchored={chart?.interval === "5m" ? chart?.vwapAnchored : undefined}
+                volatility={volPanel ? chart.volatility : undefined}
                 segments={segments}
                 levels={warning || stale ? [] : levels}
                 height={mainChartHeight}
                 onCrosshairBar={showQuoteStrip ? setCrosshair : undefined}
-                onChartReady={(api) => attachChartPane("main", api)}
               />
             </div>
-            {volPanel && chart.volatility && (
-              <VolatilityStudyChart
-                candles={chart.candles}
-                study={chart.volatility}
-                height={volStudyHeight}
-                onChartReady={(api) => attachChartPane("vol", api)}
-              />
-            )}
-          </>
+          </div>
         )}
       </div>
     </div>

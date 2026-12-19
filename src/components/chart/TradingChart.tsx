@@ -9,6 +9,7 @@ import {
   chartInteractionOptions,
   resolveChartColor,
 } from "@/lib/lightweightChartHost";
+import type { VolatilityStudy } from "@/lib/chartVolatility";
 
 export type Candle = {
   time: string | number;
@@ -62,11 +63,37 @@ type Props = {
   /** Pattern geometry (triangle legs, channels) drawn as line series. */
   segments?: ChartSegment[];
   height?: number;
+  /** Daily ATR% + MACD study (rendered in the same canvas/time scale as price). */
+  volatility?: VolatilityStudy | null;
   /** Fired on crosshair move (TOS-style OHLC readout). */
   onCrosshairBar?: (bar: CrosshairBar | null) => void;
   /** Called once when the chart instance is mounted (for pane sync). */
   onChartReady?: (chart: IChartApi) => void;
 };
+
+function applyVolatilityLayout(chart: IChartApi, active: boolean, grid: string) {
+  chart.priceScale("right").applyOptions({
+    scaleMargins: { top: 0.04, bottom: active ? 0.4 : 0.1 },
+    borderColor: grid,
+  });
+  if (!active) {
+    chart.priceScale("atr").applyOptions({ scaleMargins: { top: 1, bottom: 0 }, visible: false });
+    chart.priceScale("macd").applyOptions({ scaleMargins: { top: 1, bottom: 0 }, visible: false });
+    return;
+  }
+  chart.priceScale("atr").applyOptions({
+    scaleMargins: { top: 0.62, bottom: 0.24 },
+    borderColor: grid,
+    visible: true,
+    borderVisible: true,
+  });
+  chart.priceScale("macd").applyOptions({
+    scaleMargins: { top: 0.78, bottom: 0.04 },
+    borderColor: grid,
+    visible: true,
+    borderVisible: true,
+  });
+}
 
 function levelsKey(levels: ChartLevel[]) {
   return levels
@@ -116,6 +143,7 @@ export function TradingChart({
   levels,
   segments,
   height = 420,
+  volatility,
   onCrosshairBar,
   onChartReady,
 }: Props) {
@@ -271,7 +299,10 @@ export function TradingChart({
         }
       };
 
-      if (candles.some((c) => c.volume != null)) {
+      const volStudyActive = Boolean(volatility && candles.length >= 40);
+      applyVolatilityLayout(chart, volStudyActive, colors.grid);
+
+      if (candles.some((c) => c.volume != null) && !volStudyActive) {
         let vol = overlayRefs.current.vol as ISeriesApi<"Histogram"> | null;
         if (!vol) {
           vol = chart.addHistogramSeries({
@@ -290,6 +321,46 @@ export function TradingChart({
         );
       } else {
         dropOverlay("vol");
+      }
+
+      if (volStudyActive && volatility) {
+        ensureLine("atr", { priceScaleId: "atr", color: colors.info, lineWidth: 2 }).setData(
+          lineOverlayData(candles, volatility.atrPct)
+        );
+        ensureLine("atrSma", { priceScaleId: "atr", color: colors.warn, lineWidth: 1 }).setData(
+          lineOverlayData(candles, volatility.atrPctSma20)
+        );
+        let macdHist = overlayRefs.current.macdHist as ISeriesApi<"Histogram"> | null;
+        if (!macdHist) {
+          macdHist = chart.addHistogramSeries({
+            priceFormat: { type: "price", precision: 3, minMove: 0.001 },
+            priceScaleId: "macd",
+          });
+          overlayRefs.current.macdHist = macdHist;
+        }
+        macdHist.setData(
+          candles.flatMap((c, i) => {
+            const v = volatility.macdHist[i];
+            if (v == null || !Number.isFinite(v)) return [];
+            return {
+              time: c.time as never,
+              value: v,
+              color: v >= 0 ? withAlpha(colors.bull, 0.5) : withAlpha(colors.bear, 0.5),
+            };
+          })
+        );
+        ensureLine("macdLine", { priceScaleId: "macd", color: colors.bull, lineWidth: 2 }).setData(
+          lineOverlayData(candles, volatility.macdLine)
+        );
+        ensureLine("macdSig", { priceScaleId: "macd", color: colors.bear, lineWidth: 1 }).setData(
+          lineOverlayData(candles, volatility.macdSignal)
+        );
+      } else {
+        dropOverlay("atr");
+        dropOverlay("atrSma");
+        dropOverlay("macdLine");
+        dropOverlay("macdSig");
+        dropOverlay("macdHist");
       }
 
       if (sma?.some((v) => v != null)) {
@@ -348,7 +419,7 @@ export function TradingChart({
 
       chart.timeScale().fitContent();
     })();
-  }, [candles, sma, swing, vwapSession, vwapAnchored, segments, chartReady]);
+  }, [candles, sma, swing, vwapSession, vwapAnchored, segments, volatility, chartReady]);
 
   useEffect(() => {
     const chart = chartRef.current;
