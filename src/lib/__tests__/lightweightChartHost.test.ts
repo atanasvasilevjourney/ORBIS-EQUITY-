@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { linkTimeScales } from "@/lib/lightweightChartHost";
+import { applyStudyPanes, linkTimeScales } from "@/lib/lightweightChartHost";
 
 describe("linkTimeScales", () => {
   it("mirrors the primary pane range onto the secondary pane", () => {
@@ -21,5 +21,30 @@ describe("linkTimeScales", () => {
 
     linkTimeScales(primary as never, secondary as never);
     expect(secondaryScale.setVisibleLogicalRange).toHaveBeenCalledWith(range);
+  });
+});
+
+describe("applyStudyPanes", () => {
+  it("adds fixed slots and hides studies that are off", () => {
+    const pane = () => ({
+      setStretchFactor: vi.fn(),
+      setVisible: vi.fn(),
+    });
+    const panes = [pane()];
+    const chart = {
+      panes: vi.fn(() => panes),
+      addPane: vi.fn(() => {
+        panes.push(pane());
+        return panes.at(-1);
+      }),
+    };
+
+    applyStudyPanes(chart as never, { volume: true, rsi: false, atr: true, macd: true });
+    expect(chart.addPane).toHaveBeenCalledTimes(4);
+    expect(panes[0].setStretchFactor).toHaveBeenCalledWith(46);
+    expect(panes[1].setVisible).toHaveBeenCalledWith(true);
+    expect(panes[2].setVisible).toHaveBeenCalledWith(false);
+    expect(panes[3].setVisible).toHaveBeenCalledWith(true);
+    expect(panes[4].setVisible).toHaveBeenCalledWith(true);
   });
 });

@@ -41,6 +41,55 @@ export function linkTimeScales(primary: IChartApi, secondary: IChartApi) {
   };
 }
 
+/** Fixed pane slots so series stay put when a study is toggled. */
+export const studyPaneIndex = {
+  price: 0,
+  volume: 1,
+  rsi: 2,
+  atr: 3,
+  macd: 4,
+} as const;
+
+const studyPaneStretch = {
+  price: 46,
+  volume: 14,
+  rsi: 16,
+  atr: 14,
+  macd: 18,
+} as const;
+
+export type StudyPaneVisibility = {
+  volume: boolean;
+  rsi: boolean;
+  atr: boolean;
+  macd: boolean;
+};
+
+/** Show or hide indicator panes under price. Hidden panes keep their series. */
+export function applyStudyPanes(chart: IChartApi, visible: StudyPaneVisibility) {
+  while (chart.panes().length < 5) chart.addPane(true);
+  const panes = chart.panes();
+  const slots: { index: number; on: boolean; stretch: number }[] = [
+    { index: studyPaneIndex.price, on: true, stretch: studyPaneStretch.price },
+    { index: studyPaneIndex.volume, on: visible.volume, stretch: studyPaneStretch.volume },
+    { index: studyPaneIndex.rsi, on: visible.rsi, stretch: studyPaneStretch.rsi },
+    { index: studyPaneIndex.atr, on: visible.atr, stretch: studyPaneStretch.atr },
+    { index: studyPaneIndex.macd, on: visible.macd, stretch: studyPaneStretch.macd },
+  ];
+  const shown = slots.filter((slot) => slot.on);
+  for (const slot of slots) {
+    const pane = panes[slot.index];
+    if (!pane) continue;
+    if (shown.length === 1) {
+      pane.setVisible(slot.index === studyPaneIndex.price);
+      if (slot.index === studyPaneIndex.price) pane.setStretchFactor(1);
+      continue;
+    }
+    pane.setVisible(slot.on);
+    if (slot.on) pane.setStretchFactor(slot.stretch);
+  }
+}
+
 export const chartInteractionOptions = {
   handleScroll: {
     mouseWheel: true,

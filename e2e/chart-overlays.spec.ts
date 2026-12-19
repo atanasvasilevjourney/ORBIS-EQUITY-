@@ -200,7 +200,7 @@ test("compact overlay legend replaces indicator canvas labels without overflowin
   await page.setViewportSize({ width: 390, height: 844 });
   await mockChartDesk(page);
   await page.goto("/chart?module=bias");
-  await page.getByRole("button", { name: "CHART" }).click();
+  await page.getByRole("button", { name: "FULL" }).click();
 
   const legend = page.getByRole("list", { name: "Chart overlay legend" });
   await expect(legend).toBeVisible();

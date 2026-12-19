@@ -93,7 +93,12 @@ test("analysis chart shows ATR% volatility pane with SMA and MACD", async ({ pag
   await expect(page.getByText(/selected MSFT/)).toBeVisible();
   await expect(page.getByRole("region", { name: "Volatility study" })).toBeVisible();
   await expect(page.getByText(/ATR\(14\)/)).toBeVisible();
-  await expect(page.locator(".tv-lightweight-charts")).toHaveCount(2);
+  await expect(page.getByRole("button", { name: "VOL", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "RSI", exact: true }).click();
+  await expect(page.getByRole("button", { name: "RSI", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "MARK", exact: true }).click();
+  await expect(page.getByRole("button", { name: "MARK", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator(".tv-lightweight-charts")).toHaveCount(1);
 });
 
 test("mobile list opens the selected chart and hands off to watchlist and Portfolio Studio", async ({ page }) => {

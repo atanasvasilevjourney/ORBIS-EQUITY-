@@ -89,8 +89,8 @@ export function DeskSplitLayout({
       />
       <ModeButton
         active={mode === "chart"}
-        label={chartLabel}
-        title={compact ? "Show chart" : "Full-screen chart (Esc to exit)"}
+        label={compact ? "FULL" : chartLabel}
+        title={compact ? "Full-screen chart (LIST to exit)" : "Full-screen chart (Esc to exit)"}
         onClick={() => onModeChange("chart")}
       />
       {toolbarExtra}
@@ -103,11 +103,24 @@ export function DeskSplitLayout({
   );
 
   if (mode === "chart") {
+    const mobileImmersive = compact;
     return (
-      <div className={compact ? "flex flex-col rounded-xl overflow-hidden border border-[var(--border)] bg-[var(--card-bg)]" : "fixed inset-0 z-[80] flex flex-col bg-[var(--surface)]"}
-        style={compact ? { height: "clamp(520px, 78dvh, 760px)" } : undefined}>
+      <div
+        className={
+          mobileImmersive
+            ? "fixed inset-0 z-[90] flex flex-col bg-[var(--surface)]"
+            : "fixed inset-0 z-[80] flex flex-col bg-[var(--surface)]"
+        }
+      >
         {toolbar}
-        <div className="flex-1 min-h-0 p-2 flex flex-col">{chart}</div>
+        <div className={`flex-1 min-h-0 flex flex-col ${mobileImmersive ? "p-1 pb-[max(0.25rem,env(safe-area-inset-bottom))]" : "p-2"}`}>
+          {chart}
+        </div>
+        {mobileImmersive && (
+          <p className="pointer-events-none shrink-0 px-3 py-1 text-center text-[10px] font-terminal text-[var(--text-muted)]">
+            Pinch to zoom · drag to pan · LIST to return
+          </p>
+        )}
       </div>
     );
   }

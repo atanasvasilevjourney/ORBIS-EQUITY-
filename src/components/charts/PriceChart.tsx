@@ -1,7 +1,12 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { createChart, type IChartApi, type ISeriesApi } from "lightweight-charts";
+import {
+  CandlestickSeries,
+  createChart,
+  type IChartApi,
+  type ISeriesApi,
+} from "lightweight-charts";
 
 type Bar = {
   time: string; // YYYY-MM-DD
@@ -49,7 +54,7 @@ export function PriceChart({ bars, height = 280 }: PriceChartProps) {
       crosshair: { mode: 1 },
     });
 
-    const series = chart.addCandlestickSeries({
+    const series = chart.addSeries(CandlestickSeries, {
       upColor: bull,
       downColor: bear,
       borderUpColor: bull,

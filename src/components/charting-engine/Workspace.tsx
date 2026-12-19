@@ -29,14 +29,16 @@ type Props<R extends EngineRow> = {
   table?: (id: string, select: (id: string) => void, full: boolean) => ReactNode;
 };
 
-function Actions({ symbol }: { symbol: string }) {
+function Actions({ symbol, compact }: { symbol: string; compact?: boolean }) {
   const { symbols, addSymbol } = useFocusUniverse();
   const [failed, setFailed] = useState(false);
   const saved = symbols.includes(symbol);
   const full = symbols.length >= FOCUS_SYMBOL_LIMIT;
   const canSave = /^[A-Z][A-Z0-9.-]{0,9}$/.test(symbol);
   return (
-    <div className="flex items-center flex-wrap gap-x-4 px-3 py-1 text-xs text-[var(--text-secondary)] border-t border-[var(--border)]">
+    <div
+      className={`relative z-[95] flex items-center flex-wrap gap-x-4 px-3 text-xs text-[var(--text-secondary)] border-t border-[var(--border)] ${compact ? "py-2 shrink-0 bg-[var(--surface-alt)]" : "py-1"}`}
+    >
       <button type="button" disabled={saved || full || !canSave}
         onClick={() => {
           try { addSymbol(symbol); } catch { setFailed(true); }
@@ -195,6 +197,7 @@ export function Workspace<R extends EngineRow>({
               <div className="flex flex-col h-full min-h-0">
                 <div className="flex-1 min-h-0">
                   <ChartPane
+                    key={mode === "chart" && compact ? "immersive" : "embedded"}
                     symbol={selected.symbol} companyName={selected.companyName} fill
                     interval={interval} onIntervalChange={setInterval} showQuoteStrip={tos}
                     levels={outdated ? [] : selected.levels} quoteRow={selected.quote}
@@ -210,12 +213,12 @@ export function Workspace<R extends EngineRow>({
                     }
                   />
                 </div>
-                <Actions symbol={selected.symbol} key={selected.symbol} />
+                <Actions symbol={selected.symbol} compact={compact && mode === "chart"} key={selected.symbol} />
               </div>
             }
           />
           </div>
-          {mode !== "list" && detail?.(selected)}
+          {mode !== "list" && !(compact && mode === "chart") && detail?.(selected)}
         </>
       )}
     </>

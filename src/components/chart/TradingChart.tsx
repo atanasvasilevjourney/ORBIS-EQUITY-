@@ -1,14 +1,18 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import type { IChartApi, ISeriesApi } from "lightweight-charts";
+import type { IChartApi, ISeriesApi, SeriesPartialOptionsMap } from "lightweight-charts";
 import { useTheme } from "@/lib/theme/ThemeProvider";
 import { withAlpha } from "@/lib/chartColors";
 import {
+  applyStudyPanes,
   chartCssVar,
   chartInteractionOptions,
   resolveChartColor,
+  studyPaneIndex,
 } from "@/lib/lightweightChartHost";
+import { bollingerSeries, rsiSeries, type PriceMark } from "@/lib/chartStudies";
+import type { VolatilityStudy } from "@/lib/chartVolatility";
 
 export type Candle = {
   time: string | number;
@@ -62,11 +66,32 @@ type Props = {
   /** Pattern geometry (triangle legs, channels) drawn as line series. */
   segments?: ChartSegment[];
   height?: number;
+  /** Daily ATR% + MACD study (rendered in dedicated panes under price). */
+  volatility?: VolatilityStudy | null;
+  /** Which indicator panes and overlays to show. */
+  studies?: {
+    volume?: boolean;
+    rsi?: boolean;
+    bollinger?: boolean;
+    atr?: boolean;
+    macd?: boolean;
+  };
+  /** Saved decision levels for this symbol. */
+  marks?: PriceMark[];
+  /** When true, a chart click stores a horizontal decision level. */
+  markTool?: boolean;
+  onPlaceMark?: (price: number) => void;
   /** Fired on crosshair move (TOS-style OHLC readout). */
   onCrosshairBar?: (bar: CrosshairBar | null) => void;
   /** Called once when the chart instance is mounted (for pane sync). */
   onChartReady?: (chart: IChartApi) => void;
 };
+
+const PRICE_PANE = studyPaneIndex.price;
+const VOLUME_PANE = studyPaneIndex.volume;
+const RSI_PANE = studyPaneIndex.rsi;
+const ATR_PANE = studyPaneIndex.atr;
+const MACD_PANE = studyPaneIndex.macd;
 
 function levelsKey(levels: ChartLevel[]) {
   return levels
@@ -116,6 +141,11 @@ export function TradingChart({
   levels,
   segments,
   height = 420,
+  volatility,
+  studies,
+  marks = [],
+  markTool = false,
+  onPlaceMark,
   onCrosshairBar,
   onChartReady,
 }: Props) {
@@ -123,6 +153,9 @@ export function TradingChart({
   crosshairCbRef.current = onCrosshairBar;
   const onChartReadyRef = useRef(onChartReady);
   onChartReadyRef.current = onChartReady;
+  const onPlaceMarkRef = useRef(onPlaceMark);
+  onPlaceMarkRef.current = onPlaceMark;
+  const markLinesRef = useRef<unknown[]>([]);
 
   const wrap = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
@@ -157,7 +190,7 @@ export function TradingChart({
         return;
       }
 
-      const { createChart, ColorType, CrosshairMode } = await import("lightweight-charts");
+      const { CandlestickSeries, ColorType, CrosshairMode, createChart } = await import("lightweight-charts");
       if (disposed || !wrap.current) return;
 
       chartRef.current?.remove();
@@ -191,7 +224,7 @@ export function TradingChart({
       });
       chartRef.current = chart;
 
-      const candleSeries = chart.addCandlestickSeries({
+      const candleSeries = chart.addSeries(CandlestickSeries, {
         upColor: colors.bull,
         downColor: colors.bear,
         borderUpColor: colors.bull,
@@ -236,7 +269,7 @@ export function TradingChart({
     if (!chart || !candleSeries || candles.length < 2) return;
 
     void (async () => {
-      const { LineStyle } = await import("lightweight-charts");
+      const { HistogramSeries, LineSeries, LineStyle } = await import("lightweight-charts");
       const colors = palette();
 
       candleSeries.setData(
@@ -249,15 +282,23 @@ export function TradingChart({
         }))
       );
 
-      const ensureLine = (key: string, opts: Parameters<IChartApi["addLineSeries"]>[0]) => {
+      const ensureLine = (
+        key: string,
+        paneIndex: number,
+        opts: SeriesPartialOptionsMap["Line"]
+      ) => {
         let s = overlayRefs.current[key] as ISeriesApi<"Line"> | null;
         if (!s) {
-          s = chart.addLineSeries({
-            ...opts,
-            priceLineVisible: false,
-            lastValueVisible: false,
-            title: "",
-          });
+          s = chart.addSeries(
+            LineSeries,
+            {
+              ...opts,
+              priceLineVisible: false,
+              lastValueVisible: false,
+              title: "",
+            },
+            paneIndex
+          );
           overlayRefs.current[key] = s;
         }
         return s;
@@ -271,37 +312,126 @@ export function TradingChart({
         }
       };
 
-      if (candles.some((c) => c.volume != null)) {
+      const showVolume = (studies?.volume ?? true) && candles.some((c) => c.volume != null);
+      const showRsi = studies?.rsi ?? false;
+      const showBands = studies?.bollinger ?? false;
+      const showAtr = (studies?.atr ?? Boolean(volatility)) && Boolean(volatility && candles.length >= 40);
+      const showMacd = (studies?.macd ?? Boolean(volatility)) && Boolean(volatility && candles.length >= 40);
+      applyStudyPanes(chart, { volume: showVolume, rsi: showRsi, atr: showAtr, macd: showMacd });
+      chart.priceScale("right").applyOptions({
+        scaleMargins: { top: 0.06, bottom: 0.06 },
+        borderColor: colors.grid,
+      });
+
+      if (showVolume) {
         let vol = overlayRefs.current.vol as ISeriesApi<"Histogram"> | null;
         if (!vol) {
-          vol = chart.addHistogramSeries({
-            priceFormat: { type: "volume" },
-            priceScaleId: "vol",
-          });
-          chart.priceScale("vol").applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
+          vol = chart.addSeries(
+            HistogramSeries,
+            { priceFormat: { type: "volume" } },
+            VOLUME_PANE
+          );
           overlayRefs.current.vol = vol;
         }
         vol.setData(
           candles.map((c) => ({
             time: c.time as never,
             value: c.volume ?? 0,
-            color: c.close >= c.open ? withAlpha(colors.bull, 0.35) : withAlpha(colors.bear, 0.35),
+            color: c.close >= c.open ? withAlpha(colors.bull, 0.45) : withAlpha(colors.bear, 0.45),
           }))
         );
       } else {
         dropOverlay("vol");
       }
 
+      if (showRsi) {
+        const rsi = rsiSeries(candles.map((c) => c.close));
+        const line = ensureLine("rsi", RSI_PANE, { color: colors.violet, lineWidth: 2 });
+        line.setData(lineOverlayData(candles, rsi));
+        if (!overlayRefs.current.rsiBands) {
+          line.createPriceLine({ price: 70, color: colors.bear, lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: true, title: "" });
+          line.createPriceLine({ price: 30, color: colors.bull, lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: true, title: "" });
+          overlayRefs.current.rsiBands = line;
+        }
+      } else {
+        dropOverlay("rsi");
+        overlayRefs.current.rsiBands = null;
+      }
+
+      if (showBands) {
+        const bands = bollingerSeries(candles.map((c) => c.close));
+        ensureLine("bbMid", PRICE_PANE, { color: colors.info, lineWidth: 1 }).setData(lineOverlayData(candles, bands.mid));
+        ensureLine("bbUp", PRICE_PANE, { color: colors.info, lineWidth: 1, lineStyle: LineStyle.Dashed }).setData(
+          lineOverlayData(candles, bands.upper)
+        );
+        ensureLine("bbLo", PRICE_PANE, { color: colors.info, lineWidth: 1, lineStyle: LineStyle.Dashed }).setData(
+          lineOverlayData(candles, bands.lower)
+        );
+      } else {
+        dropOverlay("bbMid");
+        dropOverlay("bbUp");
+        dropOverlay("bbLo");
+      }
+
+      if (showAtr && volatility) {
+        ensureLine("atr", ATR_PANE, { color: colors.info, lineWidth: 2 }).setData(
+          lineOverlayData(candles, volatility.atrPct)
+        );
+        ensureLine("atrSma", ATR_PANE, { color: colors.warn, lineWidth: 1 }).setData(
+          lineOverlayData(candles, volatility.atrPctSma20)
+        );
+      } else {
+        dropOverlay("atr");
+        dropOverlay("atrSma");
+      }
+
+      if (showMacd && volatility) {
+        let macdHist = overlayRefs.current.macdHist as ISeriesApi<"Histogram"> | null;
+        if (!macdHist) {
+          macdHist = chart.addSeries(
+            HistogramSeries,
+            {
+              priceFormat: { type: "price", precision: 3, minMove: 0.001 },
+            },
+            MACD_PANE
+          );
+          overlayRefs.current.macdHist = macdHist;
+        }
+        macdHist.setData(
+          candles.flatMap((c, i) => {
+            const v = volatility.macdHist[i];
+            if (v == null || !Number.isFinite(v)) return [];
+            return {
+              time: c.time as never,
+              value: v,
+              color: v >= 0 ? withAlpha(colors.bull, 0.5) : withAlpha(colors.bear, 0.5),
+            };
+          })
+        );
+        ensureLine("macdLine", MACD_PANE, { color: colors.bull, lineWidth: 2 }).setData(
+          lineOverlayData(candles, volatility.macdLine)
+        );
+        ensureLine("macdSig", MACD_PANE, { color: colors.bear, lineWidth: 1 }).setData(
+          lineOverlayData(candles, volatility.macdSignal)
+        );
+      } else {
+        dropOverlay("macdLine");
+        dropOverlay("macdSig");
+        dropOverlay("macdHist");
+      }
+
       if (sma?.some((v) => v != null)) {
-        ensureLine("sma", { color: colors.info, lineWidth: 1 }).setData(lineOverlayData(candles, sma));
+        ensureLine("sma", PRICE_PANE, { color: colors.info, lineWidth: 1 }).setData(lineOverlayData(candles, sma));
       } else dropOverlay("sma");
 
       if (swing?.ema50?.some((v) => v != null)) {
-        ensureLine("ema50", { color: colors.warn, lineWidth: 2 }).setData(lineOverlayData(candles, swing.ema50));
+        ensureLine("ema50", PRICE_PANE, { color: colors.warn, lineWidth: 2 }).setData(
+          lineOverlayData(candles, swing.ema50)
+        );
       } else dropOverlay("ema50");
 
       if (swing?.ema49?.some((v) => v != null)) {
-        ensureLine("ema49", {
+        ensureLine("ema49", PRICE_PANE, {
           color: colors.violet,
           lineWidth: 1,
           lineStyle: LineStyle.Dotted,
@@ -309,11 +439,13 @@ export function TradingChart({
       } else dropOverlay("ema49");
 
       if (swing?.ema200?.some((v) => v != null)) {
-        ensureLine("ema200", { color: colors.info, lineWidth: 2 }).setData(lineOverlayData(candles, swing.ema200));
+        ensureLine("ema200", PRICE_PANE, { color: colors.info, lineWidth: 2 }).setData(
+          lineOverlayData(candles, swing.ema200)
+        );
       } else dropOverlay("ema200");
 
       if (swing?.ema200High?.some((v) => v != null)) {
-        ensureLine("ema200High", {
+        ensureLine("ema200High", PRICE_PANE, {
           color: colors.info,
           lineWidth: 1,
           lineStyle: LineStyle.Dashed,
@@ -321,11 +453,13 @@ export function TradingChart({
       } else dropOverlay("ema200High");
 
       if (vwapSession?.some((v) => v != null)) {
-        ensureLine("vwap", { color: colors.warn, lineWidth: 2 }).setData(lineOverlayData(candles, vwapSession));
+        ensureLine("vwap", PRICE_PANE, { color: colors.warn, lineWidth: 2 }).setData(
+          lineOverlayData(candles, vwapSession)
+        );
       } else dropOverlay("vwap");
 
       if (vwapAnchored?.some((v) => v != null)) {
-        ensureLine("avwap", {
+        ensureLine("avwap", PRICE_PANE, {
           color: colors.violet,
           lineWidth: 1,
           lineStyle: LineStyle.Dashed,
@@ -338,7 +472,7 @@ export function TradingChart({
       (segments ?? []).forEach((seg, idx) => {
         if (!seg.points?.length) return;
         const k = `seg:${idx}`;
-        const line = ensureLine(k, {
+        const line = ensureLine(k, PRICE_PANE, {
           color: resolveChartColor(seg.color),
           lineWidth: 2,
           lineStyle: seg.dashed ? LineStyle.Dashed : LineStyle.Solid,
@@ -348,7 +482,7 @@ export function TradingChart({
 
       chart.timeScale().fitContent();
     })();
-  }, [candles, sma, swing, vwapSession, vwapAnchored, segments, chartReady]);
+  }, [candles, sma, swing, vwapSession, vwapAnchored, segments, volatility, studies, chartReady]);
 
   useEffect(() => {
     const chart = chartRef.current;
@@ -410,6 +544,49 @@ export function TradingChart({
     chart.subscribeCrosshairMove(handler);
     return () => chart.unsubscribeCrosshairMove(handler);
   }, [chartReady, candles]);
+
+  useEffect(() => {
+    const chart = chartRef.current;
+    const series = candleRef.current;
+    if (!chart || !series || chartReady === 0 || !markTool) return;
+    const handler = (param: import("lightweight-charts").MouseEventParams) => {
+      if (!param.point || param.paneIndex !== PRICE_PANE) return;
+      const price = series.coordinateToPrice(param.point.y);
+      if (price == null || !Number.isFinite(price)) return;
+      onPlaceMarkRef.current?.(price);
+    };
+    chart.subscribeClick(handler);
+    return () => chart.unsubscribeClick(handler);
+  }, [chartReady, markTool]);
+
+  useEffect(() => {
+    const series = candleRef.current;
+    if (!series || chartReady === 0) return;
+    let disposed = false;
+    void (async () => {
+      const { LineStyle } = await import("lightweight-charts");
+      if (disposed || candleRef.current !== series) return;
+      for (const line of markLinesRef.current) series.removePriceLine(line as never);
+      markLinesRef.current = [];
+      const color = chartCssVar("--accent-warning", "#ffaa00");
+      for (const mark of marks) {
+        if (!Number.isFinite(mark.price)) continue;
+        markLinesRef.current.push(
+          series.createPriceLine({
+            price: mark.price,
+            color,
+            lineWidth: 1,
+            lineStyle: LineStyle.LargeDashed,
+            axisLabelVisible: true,
+            title: "mark",
+          })
+        );
+      }
+    })();
+    return () => {
+      disposed = true;
+    };
+  }, [marks, chartReady]);
 
   useEffect(() => {
     const series = candleRef.current;
