@@ -41,6 +41,13 @@ export function linkTimeScales(primary: IChartApi, secondary: IChartApi) {
   };
 }
 
+/** Stacked pane bands for price + ATR% + MACD in one canvas (gaps between panes). */
+export const volatilityPaneMargins = {
+  price: { top: 0.02, bottom: 0.44 },
+  atr: { top: 0.58, bottom: 0.28 },
+  macd: { top: 0.76, bottom: 0.03 },
+} as const;
+
 export const chartInteractionOptions = {
   handleScroll: {
     mouseWheel: true,

@@ -8,6 +8,7 @@ import {
   chartCssVar,
   chartInteractionOptions,
   resolveChartColor,
+  volatilityPaneMargins,
 } from "@/lib/lightweightChartHost";
 import type { VolatilityStudy } from "@/lib/chartVolatility";
 
@@ -72,26 +73,29 @@ type Props = {
 };
 
 function applyVolatilityLayout(chart: IChartApi, active: boolean, grid: string) {
+  const m = volatilityPaneMargins;
   chart.priceScale("right").applyOptions({
-    scaleMargins: { top: 0.04, bottom: active ? 0.4 : 0.1 },
+    scaleMargins: active ? m.price : { top: 0.04, bottom: 0.1 },
     borderColor: grid,
   });
   if (!active) {
     chart.priceScale("atr").applyOptions({ scaleMargins: { top: 1, bottom: 0 }, visible: false });
-    chart.priceScale("macd").applyOptions({ scaleMargins: { top: 1, bottom: 0 }, visible: false });
+    chart.priceScale("macd").applyOptions({ scaleMargins: { top: 1, bottom: 0 }, visible: false, borderVisible: false });
     return;
   }
   chart.priceScale("atr").applyOptions({
-    scaleMargins: { top: 0.62, bottom: 0.24 },
+    scaleMargins: m.atr,
     borderColor: grid,
     visible: true,
     borderVisible: true,
+    ticksVisible: true,
   });
   chart.priceScale("macd").applyOptions({
-    scaleMargins: { top: 0.78, bottom: 0.04 },
+    scaleMargins: m.macd,
     borderColor: grid,
     visible: true,
     borderVisible: true,
+    ticksVisible: true,
   });
 }
 

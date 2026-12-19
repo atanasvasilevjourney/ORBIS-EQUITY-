@@ -1,6 +1,6 @@
 # Charting Engine
 
-Open `/chart`, pick a module in the sidebar, then select a row. On phones, use the **horizontal module chips** (Watchlist, Trade, Analysis, …) under the title, or **All modules** for the full menu; select a row to open its chart. **List** returns to the results. Desktop supports split, list and full-chart layouts, ↑/↓ to change rows, D for daily, 5 for five-minute and Esc to leave full screen. Each module remembers its selected row in the current browser tab.
+Open `/chart`, pick a module in the sidebar, then select a row. On phones, use the **horizontal module chips** (Watchlist, Trade, Analysis, …) under the title, or **All modules** for the full menu; select a row to open its chart, then tap **FULL** for an edge-to-edge chart (ATR/MACD share the same time scale as price). **List** returns to the results. Desktop supports split, list and full-chart layouts, ↑/↓ to change rows, D for daily, 5 for five-minute and Esc to leave full screen. Each module remembers its selected row in the current browser tab.
 
 | `?module=` | Source and controls |
 | --- | --- |
