@@ -41,12 +41,29 @@ export function linkTimeScales(primary: IChartApi, secondary: IChartApi) {
   };
 }
 
-/** Stacked pane bands for price + ATR% + MACD in one canvas (gaps between panes). */
-export const volatilityPaneMargins = {
-  price: { top: 0.02, bottom: 0.44 },
-  atr: { top: 0.58, bottom: 0.28 },
-  macd: { top: 0.76, bottom: 0.03 },
+/** Relative pane heights for price + ATR% + MACD (lightweight-charts v5 panes API). */
+export const volatilityPaneStretch = {
+  price: 55,
+  atr: 18,
+  macd: 22,
 } as const;
+
+/** Show or hide the extra indicator panes; price pane expands when study is off. */
+export function applyVolatilityPanes(chart: IChartApi, active: boolean) {
+  const panes = chart.panes();
+  if (!active) {
+    panes[0]?.setStretchFactor(1);
+    for (let i = 1; i < panes.length; i++) panes[i].setVisible(false);
+    return;
+  }
+  while (chart.panes().length < 3) chart.addPane(true);
+  const [price, atr, macd] = chart.panes();
+  price.setStretchFactor(volatilityPaneStretch.price);
+  atr.setVisible(true);
+  atr.setStretchFactor(volatilityPaneStretch.atr);
+  macd.setVisible(true);
+  macd.setStretchFactor(volatilityPaneStretch.macd);
+}
 
 export const chartInteractionOptions = {
   handleScroll: {
