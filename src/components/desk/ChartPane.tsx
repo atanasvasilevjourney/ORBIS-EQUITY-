@@ -14,7 +14,16 @@ import { TosQuoteStrip } from "@/components/desk/TosQuoteStrip";
 import type { ScreenerRow } from "@/components/scoreboard/ScoreboardRow";
 import { useDeskData } from "@/components/charting-engine/useDeskData";
 import { barDate, chartWarning, selectSession, validSeries } from "@/lib/chartIntegrity";
+import { ChartStudyBar } from "@/components/chart/ChartStudyBar";
 import { VolatilityStudyHeader } from "@/components/chart/VolatilityStudyHeader";
+import {
+  loadMarks,
+  loadStudyPrefs,
+  saveMarks,
+  saveStudyPrefs,
+  type ChartStudyPrefs,
+  type PriceMark,
+} from "@/lib/chartStudies";
 import { isEodStale, lastExpectedEodDate } from "@/lib/freshness";
 import type { VolatilityStudy } from "@/lib/chartVolatility";
 
@@ -80,6 +89,9 @@ export function ChartPane({
   const prior = useMemo(() => date && date < lastExpectedEodDate(), [date]);
   const warning = chart && chartWarning(chart, interval, referencePrice, sessionDate);
   const [crosshair, setCrosshair] = useState<CrosshairBar | null>(null);
+  const [prefs, setPrefs] = useState<ChartStudyPrefs>(() => loadStudyPrefs(showVolatilityStudy));
+  const [marks, setMarks] = useState<PriceMark[]>([]);
+  const [markTool, setMarkTool] = useState(false);
   const mainChartRef = useRef<HTMLDivElement>(null);
   const [mainChartHeight, setMainChartHeight] = useState(height ?? 480);
   const [mobileChart, setMobileChart] = useState(false);
@@ -99,21 +111,55 @@ export function ChartPane({
     }
     const el = mainChartRef.current;
     if (!el) return;
-    const vol = showVolatilityStudy && chart?.interval === "1d";
-    const minH = mobileChart ? (vol ? 300 : 220) : vol ? 360 : 180;
+    const minH = mobileChart ? 220 : 180;
     const measure = () => setMainChartHeight(Math.max(minH, el.clientHeight));
     const ro = new ResizeObserver(measure);
     ro.observe(el);
     measure();
     return () => ro.disconnect();
-  }, [fill, height, symbol, mobileChart, showVolatilityStudy, chart?.interval]);
+  }, [fill, height, symbol, mobileChart]);
 
   useEffect(() => {
     setCrosshair(null);
+    setMarkTool(false);
+    setMarks(symbol ? loadMarks(symbol) : []);
   }, [symbol, interval]);
 
+  const toggleStudy = (key: keyof ChartStudyPrefs) => {
+    setPrefs((current) => {
+      const next = { ...current, [key]: !current[key] };
+      saveStudyPrefs(next);
+      return next;
+    });
+  };
+  const placeMark = (price: number) => {
+    if (!symbol) return;
+    setMarks((current) => {
+      const next = [...current, { id: `${Date.now()}`, price: Math.round(price * 100) / 100 }];
+      saveMarks(symbol, next);
+      return next;
+    });
+    setMarkTool(false);
+  };
+  const clearMarks = () => {
+    if (!symbol) return;
+    setMarks([]);
+    saveMarks(symbol, []);
+  };
+  const daily = (chart?.interval ?? interval) === "1d";
+  const activeStudies = useMemo(
+    () => ({
+      volume: prefs.volume,
+      rsi: prefs.rsi,
+      bollinger: daily && prefs.bollinger,
+      atr: daily && prefs.atr,
+      macd: daily && prefs.macd,
+    }),
+    [prefs, daily]
+  );
+
   const volPanel =
-    showVolatilityStudy && chart?.interval === "1d" && chart.volatility && chart.candles.length >= 40;
+    daily && (prefs.atr || prefs.macd) && chart?.volatility && chart.candles.length >= 40;
 
   if (!symbol) {
     return (
@@ -173,6 +219,17 @@ export function ChartPane({
           {(warning || stale) && levels.length > 0 && <span>Levels hidden</span>}
         </div>
       )}
+      {chart && (
+        <ChartStudyBar
+          prefs={prefs}
+          daily={daily}
+          markTool={markTool}
+          markCount={marks.length}
+          onToggle={toggleStudy}
+          onMarkTool={() => setMarkTool((on) => !on)}
+          onClearMarks={clearMarks}
+        />
+      )}
       {showQuoteStrip && (
         <TosQuoteStrip
           row={quoteRow}
@@ -199,11 +256,7 @@ export function ChartPane({
             <div
               ref={mainChartRef}
               className="min-h-0 min-w-0 flex-1"
-              style={
-                fill
-                  ? { minHeight: mobileChart ? (volPanel ? 300 : 220) : volPanel ? 360 : 180 }
-                  : { height: mainChartHeight }
-              }
+              style={fill ? { height: "100%", minHeight: 0 } : { height: mainChartHeight }}
             >
               <TradingChart
                 candles={chart?.candles ?? []}
@@ -212,6 +265,10 @@ export function ChartPane({
                 vwapSession={chart?.interval === "5m" ? chart?.vwapSession : undefined}
                 vwapAnchored={chart?.interval === "5m" ? chart?.vwapAnchored : undefined}
                 volatility={volPanel ? chart.volatility : undefined}
+                studies={activeStudies}
+                marks={marks}
+                markTool={markTool}
+                onPlaceMark={placeMark}
                 segments={segments}
                 levels={warning || stale ? [] : levels}
                 height={mainChartHeight}
