@@ -31,6 +31,10 @@ After deploying migration `028_trading_journal.sql`, backfill closed LOOP trades
 
 `python -m pipeline.compute.sync_loop_journal`
 
+After deploying migration `039_paper_cash_harness.sql`, the nightly `perps_desk` job records CASH paper orders and journal rows automatically. To rebuild the investor journal from orders only:
+
+`python -m pipeline.compute.sync_cash_journal`
+
 If Supabase emailed `rls_disabled_in_public`, run `supabase/migrations/021_rls_lockdown.sql` in the SQL editor immediately. A git deploy does not enable RLS.
 
 ---

@@ -262,7 +262,12 @@ Do **not** vendor QMIE. Do **not** mix this book into LOOP / ORB / BIAS / ROTATE
 python -m pipeline.compute.perps_desk
 ```
 
-Surfaced at `/cash` and `GET /api/cash` (`/perps` and `/api/perps` redirect for old links). Paper harness only. Not investment advice.
+Surfaced at `/cash` and `GET /api/cash` (`/perps` and `/api/perps` redirect for old links). Stateful paper harness (`paper_cash_*`, `trading_journal` desk `cash`) records EOD fills and a LOOP-style journal after migration `039_paper_cash_harness.sql`. Not investment advice.
+
+```bash
+python -m pipeline.compute.sync_cash_journal   # rebuild journal from orders
+PYTHONPATH=. python3 -m pipeline.research.cash_desk_backtest  # walk-forward on a 29-name Yahoo panel
+```
 
 ## Beta rotation (which sectors are trending)
 
@@ -314,6 +319,14 @@ Each forecast is rescaled on that series alone, using only bars up to the curren
 The chart shades the 32/128 EMA ribbon (stretched for crypto). Green means the fast average is above the slow one.
 
 Surfaced at `/diagnostics` and `GET /api/diagnostics`. Live Yahoo daily bars. Not investment advice.
+
+The same reading can rotate a paper book across classes. A class in **trend** takes a full slot, **fading** takes a half slot, and a downtrend or a flat tape goes to cash. One live class may use 90% of equity. Two or more share that budget, with no class above 50%, and the book only trades when a weight moves by 5 percentage points. The research sleeve uses six economic classes (SPY, TLT, GLD, DBC, UUP, BTC-USD) so the four US equity rows are not four separate bets. It compares an equal slot split with an inverse-volatility split.
+
+```bash
+PYTHONPATH=. python3 -m pipeline.research.class_rotation_backtest
+```
+
+The live paper book is a separate module at `/class` and `GET /api/class`. It uses the equal-slot rule on six classes (SPY, TLT, GLD, DBC, UUP, BTC-USD) and the same five-year daily history as `/diagnostics`, including the crypto lookback stretch, so today's posture matches the trend page. CASH stays the stock book. The longer study is `class_rotation_backtest`. Not investment advice.
 
 ## Factor Scores
 

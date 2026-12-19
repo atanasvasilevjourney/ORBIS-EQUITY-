@@ -1,10 +1,11 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { afterEach, describe, it, expect, vi, beforeEach } from "vitest";
 import { NextRequest } from "next/server";
 import { lastExpectedEodDate } from "@/lib/freshness";
 import { createMockSupabase } from "./helpers/mockSupabase";
 
-/** Use the same EOD gate as production so strategy-bus tests don't go stale after weekends. */
-const freshStrategyAsOf = () => lastExpectedEodDate();
+/** Clock the strategy as-of date was computed against. Real `now` makes that date stale. */
+const FROZEN_NOW = new Date("2026-12-12T15:00:00Z");
+const FRESH_STRATEGY_ASOF = lastExpectedEodDate(FROZEN_NOW);
 
 const mockCreateServerClient = vi.fn();
 const screenerMocks = vi.hoisted(() => ({
@@ -76,9 +77,15 @@ const radarRow = (symbol: string, overrides: Record<string, unknown> = {}) => ({
 describe("GET /api/screener", () => {
   beforeEach(() => {
     vi.resetModules();
+    vi.useFakeTimers();
+    vi.setSystemTime(FROZEN_NOW);
     mockCreateServerClient.mockReset();
     screenerMocks.quotes.clear();
     screenerMocks.strategyBatch = { asOf: null, knownOn: null, signals: [] };
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   it("returns flattened screener rows", async () => {
@@ -288,14 +295,14 @@ describe("GET /api/screener", () => {
 
   it("does not restrict direction=all to strategy BUY symbols", async () => {
     screenerMocks.strategyBatch = {
-      asOf: freshStrategyAsOf(),
-      knownOn: freshStrategyAsOf(),
+      asOf: FRESH_STRATEGY_ASOF,
+      knownOn: FRESH_STRATEGY_ASOF,
       signals: [
         {
           strategyId: "watchlist_momentum",
           symbol: "AAPL",
-          asOf: freshStrategyAsOf(),
-          knownOn: freshStrategyAsOf(),
+          asOf: FRESH_STRATEGY_ASOF,
+          knownOn: FRESH_STRATEGY_ASOF,
           side: "BUY",
           score: 90,
           stop: null,
@@ -368,13 +375,13 @@ describe("GET /api/screener", () => {
     screenerMocks.quotes.set("AAPL", 4.5);
     screenerMocks.quotes.set("MSFT", 3.9);
     screenerMocks.strategyBatch = {
-      asOf: freshStrategyAsOf(),
-      knownOn: freshStrategyAsOf(),
+      asOf: FRESH_STRATEGY_ASOF,
+      knownOn: FRESH_STRATEGY_ASOF,
       signals: ["AAPL", "MSFT"].map((symbol) => ({
         strategyId: "watchlist_momentum",
         symbol,
-        asOf: freshStrategyAsOf(),
-        knownOn: freshStrategyAsOf(),
+        asOf: FRESH_STRATEGY_ASOF,
+        knownOn: FRESH_STRATEGY_ASOF,
         side: "BUY" as const,
         score: 90,
         stop: null,

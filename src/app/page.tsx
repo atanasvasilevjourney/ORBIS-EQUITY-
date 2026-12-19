@@ -635,6 +635,15 @@ export default function Home() {
             ],
           },
           {
+            href: "/class", title: "CLASS ROTATION", badge: "MODULE 15",
+            subtitle: "Trend diagnostic · equal slots", accent: "var(--accent-info)", source: "CLASS",
+            metrics: [
+              { label: "CLASSES", value: "6" },
+              { label: "SLOT", value: "EQUAL", color: "var(--accent-info)" },
+              { label: "VENUE", value: "PAPER", color: "var(--accent-bull)" },
+            ],
+          },
+          {
             href: "/cash", title: "TEMA + CARVER CASH", badge: "MODULE 11",
             subtitle: "Cash-sized TEMA & Carver", accent: "var(--module-3)", source: "CASH",
             metrics: [

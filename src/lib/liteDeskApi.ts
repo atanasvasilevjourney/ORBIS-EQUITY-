@@ -20,6 +20,15 @@ export const EMPTY_CASH = {
   headline: null,
   config: null,
   stale: true,
+  paper: null as {
+    equity: number;
+    realizedPnl: number;
+    unrealizedPnl: number;
+    cashUsd: number;
+    deployedUsd: number;
+  } | null,
+  journal: [] as unknown[],
+  journalSummary: { closedTrades: 0, realizedPnlUsd: 0, winRatePct: null as number | null },
 };
 
 /** @deprecated Use EMPTY_CASH — legacy name from when the desk lived under /perps */

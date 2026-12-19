@@ -1,12 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { ModuleHeader } from "@/components/ui/ModuleHeader";
 import { ModulePanel } from "@/components/ui/ModulePanel";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { PanelLoadingSkeleton } from "@/components/ui/TableSkeleton";
 import { fetchJson } from "@/lib/clientFetch";
 import { TrendRibbonChart } from "@/components/diagnostics/TrendRibbonChart";
+import { ClassRotationStudio } from "@/components/class/ClassRotationStudio";
 import type { DiagnosticChart, DiagnosticRow } from "@/lib/trendDiagnostics";
 
 type Payload = {
@@ -47,6 +49,7 @@ export default function DiagnosticsPage() {
   const [data, setData] = useState<Payload | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
+  const [strategyOpen, setStrategyOpen] = useState(false);
 
   const load = useCallback(async () => {
     const hadData = data != null;
@@ -121,6 +124,18 @@ export default function DiagnosticsPage() {
       {data?.disclaimer && (
         <p className="text-xs font-terminal text-[var(--text-muted)] border border-[var(--panel-border)] rounded px-3 py-2 bg-[var(--surface-alt)]">
           {data.disclaimer}
+          {" "}
+          <button
+            type="button"
+            className="underline text-[var(--accent-info)]"
+            onClick={() => {
+              setStrategyOpen(true);
+              setTimeout(() => document.getElementById("diag-strategy")?.scrollIntoView({ behavior: "smooth" }), 50);
+            }}
+          >
+            Strategy &amp; capital
+          </button>
+          {" expands below: portfolio construction, risk posture, and the class paper book (shared 2017-05-09 research window: ~$757k high risk vs ~$449k safe vs ~$352k SPY). "}
           {mode === "relative"
             ? " Relative mode measures each asset against SPY. SPY itself is blank, because SPY divided by SPY is a flat line. Crypto lookbacks are not stretched here, because the ratio only prints on equity sessions."
             : " About ±10 is a normal-strength reading. About ±20 is as strong as that asset's own history gets. EWMAC inside ±5 is no trend. Acceleration inside ±2 is flat."}
@@ -216,6 +231,43 @@ export default function DiagnosticsPage() {
           />
         )}
       </ModulePanel>
+
+      <div id="diag-strategy" className="pf-shell space-y-3 pt-4 border-t border-[var(--panel-border)]">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <p className="pf-kicker">Expansion</p>
+            <h2 className="font-display text-2xl font-semibold tracking-tight">Strategy &amp; capital</h2>
+            <p className="text-sm text-[var(--text-secondary)] mt-1 max-w-2xl">
+              After you read the macro trend table and ribbon, open the class rotation studio to see how diagnostics
+              translate into sleeves, capital deployment, and the high risk vs safe paper books.
+            </p>
+          </div>
+          <button
+            type="button"
+            className="pf-pill border border-[var(--panel-border)]"
+            data-active={strategyOpen}
+            onClick={() => setStrategyOpen((v) => !v)}
+          >
+            {strategyOpen ? "Collapse" : "Open studio"}
+          </button>
+        </div>
+        <ol className="text-[11px] font-terminal text-[var(--text-muted)] space-y-1 list-decimal list-inside">
+          <li>Review class trends and posture (table + ribbon above).</li>
+          <li>Choose High risk or Safe exposure.</li>
+          <li>Compare shared-window research equity (2017-05-09 → latest) and today&apos;s live paper book for both styles.</li>
+        </ol>
+        {strategyOpen ? (
+          <ClassRotationStudio embedded />
+        ) : (
+          <p className="text-xs text-[var(--text-secondary)]">
+            Or open the full module on{" "}
+            <Link href="/class" className="underline text-[var(--accent-info)]">
+              /class
+            </Link>
+            .
+          </p>
+        )}
+      </div>
 
       {data?.missing?.length ? (
         <p className="text-[10px] font-terminal text-[var(--text-muted)]">

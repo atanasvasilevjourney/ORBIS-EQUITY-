@@ -42,6 +42,19 @@ type Name = {
   rationale: string | null;
 };
 
+type JournalRow = {
+  id: string;
+  ticker: string;
+  sleeve: string | null;
+  shares: number;
+  entry: number;
+  exit: number;
+  pnlUsd: number;
+  returnPct: number | null;
+  exitReason: string | null;
+  exitedAt: string;
+};
+
 type Data = {
   summary: {
     names: number | null;
@@ -53,6 +66,10 @@ type Data = {
     drawdown: number | null;
     ddScalar: number | null;
     book: string | null;
+    paperEquity: number | null;
+    totalPnlUsd: number | null;
+    realizedPnlUsd: number | null;
+    unrealizedPnlUsd: number | null;
   } | null;
   names: Name[];
   temaBook: Name[];
@@ -60,6 +77,8 @@ type Data = {
   carverBook: Name[];
   headline: string | null;
   config: Record<string, number | string> | null;
+  journal?: JournalRow[];
+  journalSummary?: { closedTrades: number; realizedPnlUsd: number; winRatePct: number | null };
 };
 
 const DEFAULT_TEMA_NAMES = ["AAPL", "MSFT", "NVDA", "AMZN", "GOOGL", "META", "JPM", "XOM"];
@@ -167,11 +186,21 @@ export default function CashPage() {
 
   const s = d?.summary;
   const regimeColor = s?.regime === "CASH" ? "var(--accent-bear)" : s?.regime === "REDUCE" ? "var(--accent-warning)" : "var(--accent-bull)";
+  const totalPnl = s?.totalPnlUsd;
+  const pnlColor =
+    totalPnl == null ? "" : totalPnl >= 0 ? "var(--accent-bull)" : "var(--accent-bear)";
   const cards = [
     { label: "REGIME", value: s?.regime ?? "—", color: regimeColor },
-    { label: "DD / SCALAR", value: s?.drawdown == null ? "—" : `${(s.drawdown * 100).toFixed(1)}% · ${num(s.ddScalar, 2)}`, color: (s?.drawdown ?? 0) < -0.1 ? "var(--accent-warning)" : "" },
-    { label: "TEMA 9/99/199", value: s?.temaSlots ?? "—", color: "var(--accent-info)" },
-    { label: "CARVER", value: s?.carverSlots ?? "—", color: "var(--accent-warning)" },
+    {
+      label: "PAPER P&L",
+      value:
+        totalPnl == null
+          ? "—"
+          : `${usd(totalPnl, 0)} · eq ${usd(s?.paperEquity, 0)}`,
+      color: pnlColor,
+    },
+    { label: "REAL / UNREAL", value: s?.realizedPnlUsd == null ? "—" : `${usd(s.realizedPnlUsd, 0)} / ${usd(s.unrealizedPnlUsd, 0)}`, color: "" },
+    { label: "TEMA / CARVER", value: `${s?.temaSlots ?? "—"} · ${s?.carverSlots ?? "—"}`, color: "var(--accent-info)" },
     { label: "CASH OUT", value: s?.deployed == null ? "—" : usd(s.deployed, 0), color: "var(--accent-bull)" },
   ];
 
@@ -199,6 +228,64 @@ export default function CashPage() {
       )}
 
       <MetricStrip items={cards} columns={5} loading={loading} />
+
+      <div className="flex flex-wrap items-end justify-between gap-2 mb-2">
+        <h2 className="text-xs font-terminal text-[var(--text-muted)] tracking-widest">TRADING JOURNAL · PAPER HARNESS</h2>
+        {d?.journalSummary && d.journalSummary.closedTrades > 0 && (
+          <p className="text-[10px] font-terminal text-[var(--text-muted)]">
+            {d.journalSummary.closedTrades} closed · realized {usd(d.journalSummary.realizedPnlUsd, 0)}
+            {d.journalSummary.winRatePct != null && (
+              <> · win {d.journalSummary.winRatePct.toFixed(0)}%</>
+            )}
+          </p>
+        )}
+      </div>
+      <div className="overflow-x-auto rounded border border-[var(--border)] mb-6">
+        <table className="w-full text-sm font-terminal">
+          <thead>
+            <tr className="text-[10px] text-[var(--text-muted)] tracking-widest border-b border-[var(--border)] bg-[var(--surface-alt)]">
+              <th className="text-left px-3 py-2">EXIT</th>
+              <th className="text-left px-3 py-2">TICKER</th>
+              <th className="text-left px-3 py-2">SLEEVE</th>
+              <th className="text-right px-3 py-2">SHARES</th>
+              <th className="text-right px-3 py-2">ENTRY</th>
+              <th className="text-right px-3 py-2">EXIT PX</th>
+              <th className="text-right px-3 py-2">P&amp;L</th>
+              <th className="text-left px-3 py-2">REASON</th>
+            </tr>
+          </thead>
+          <tbody>
+            {loading ? (
+              <tr><td colSpan={8} className="px-3 py-8 text-center text-[var(--text-muted)]">Loading…</td></tr>
+            ) : !d?.journal?.length ? (
+              <tr>
+                <td colSpan={8} className="px-3 py-8 text-center text-[var(--text-muted)] text-xs leading-relaxed">
+                  No closed CASH trades yet. After migration 039 and the next <code className="text-[var(--text-secondary)]">perps_desk</code> run,
+                  entries and exits (MACD close, TEMA stop, Carver rebalance) appear here for investor reporting.
+                </td>
+              </tr>
+            ) : (
+              d.journal.map((j) => {
+                const rowPnlColor = (j.pnlUsd ?? 0) >= 0 ? "var(--accent-bull)" : "var(--accent-bear)";
+                return (
+                  <tr key={j.id} className="border-b border-[var(--border)] hover:bg-[var(--surface-alt)]">
+                    <td className="px-3 py-2 text-xs text-[var(--text-muted)]">{j.exitedAt?.slice(0, 10) ?? "—"}</td>
+                    <td className="px-3 py-2 font-bold">
+                      <Link href={`/ticker/${j.ticker}`} className="hover:text-[var(--accent-info)]">{j.ticker}</Link>
+                    </td>
+                    <td className="px-3 py-2 text-xs uppercase">{j.sleeve ?? "—"}</td>
+                    <td className="px-3 py-2 text-right">{sh(j.shares)}</td>
+                    <td className="px-3 py-2 text-right">{px(j.entry)}</td>
+                    <td className="px-3 py-2 text-right">{px(j.exit)}</td>
+                    <td className="px-3 py-2 text-right font-bold" style={{ color: rowPnlColor }}>{usd(j.pnlUsd, 0)}</td>
+                    <td className="px-3 py-2 text-xs text-[var(--text-secondary)]">{j.exitReason ?? "—"}</td>
+                  </tr>
+                );
+              })
+            )}
+          </tbody>
+        </table>
+      </div>
 
       <CashBookBoard
         names={(d?.temaBook ?? []).map((row) => ({
