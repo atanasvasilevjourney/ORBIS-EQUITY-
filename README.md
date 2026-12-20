@@ -206,6 +206,8 @@ Ten-session market scan. It does not change the six-signal vote or the 55-day Do
 - Stock and its sector ETF are each above a rising 10-day average
 - The stock is no more than 8% above that average
 - Rank by 20-day return, hold the top five from the next open for ten sessions
+- Sector funds (XLK, XLF, and the other nine SPDRs) are read from the public daily chart for that run. `prices_daily` does not list them.
+- A session counts only when at least half the desk names have a bar. A newer fund print cannot close the book on an empty day.
 
 ```bash
 python -m pipeline.compute.leader_scan

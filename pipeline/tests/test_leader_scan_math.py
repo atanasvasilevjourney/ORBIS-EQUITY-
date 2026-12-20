@@ -7,6 +7,7 @@ import pandas as pd
 from pipeline.compute.leader_scan_math import (
     HOLD_SESSIONS,
     MAX_EXTENSION,
+    attach_sector_etfs,
     replay_book,
     sector_etf,
 )
@@ -81,3 +82,50 @@ def test_the_book_holds_the_five_strongest_names():
     assert book is not None
     assert {row.symbol for row in book.held} == {"AAA", "BBB", "CCC", "DDD", "EEE"}
     assert "FFF" not in {row.symbol for row in book.queued}
+
+
+def test_sector_funds_are_attached_when_the_price_store_has_none():
+    n = 80
+    trend = _trend(n, 100, 0.15)
+    frames = {
+        "QUIET": pd.DataFrame(
+            {
+                "date": trend.index.strftime("%Y-%m-%d"),
+                "open": trend["open"].to_numpy(),
+                "close": trend["close"].to_numpy(),
+            }
+        )
+    }
+
+    def fetch(symbol: str):
+        if symbol != "XLK":
+            raise RuntimeError("offline")
+        trend = _trend(n, 100, 0.2)
+        return [
+            {
+                "date": day.strftime("%Y-%m-%d"),
+                "open": float(row.open),
+                "close": float(row.close),
+                "adj_close": float(row.close),
+            }
+            for day, row in trend.iterrows()
+        ]
+
+    loaded = attach_sector_etfs(frames, fetch)
+    assert loaded == ["XLK"]
+    book = replay_book(frames, {"QUIET": "Technology"})
+    assert book is not None
+    names = {row.symbol for row in book.held} | {row.symbol for row in book.queued}
+    assert "QUIET" in names
+
+
+def test_a_newer_sector_fund_bar_does_not_close_the_book():
+    n = 80
+    prices = {"XLK": _trend(n, 100, 0.2), "QUIET": _trend(n, 100, 0.15)}
+    extra = prices["XLK"].index[-1] + pd.offsets.BDay(1)
+    prices["XLK"].loc[extra] = prices["XLK"].iloc[-1]
+    book = replay_book(prices, {"QUIET": "Technology"})
+    assert book is not None
+    assert book.as_of == prices["QUIET"].index[-1].date().isoformat()
+    names = {row.symbol for row in book.held} | {row.symbol for row in book.queued}
+    assert "QUIET" in names
