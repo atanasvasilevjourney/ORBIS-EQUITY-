@@ -86,11 +86,16 @@ def _run(sb, _run_id: str) -> None:
     # Keep top scores per pattern type (breakouts first)
     def rank_key(r: dict) -> tuple:
         status = r.get("status") or ""
-        breakout = 1 if status.startswith("breakout") else 0
-        return (breakout, float(r.get("score") or 0))
+        if status.startswith("breakout"):
+            pri = 2
+        elif status.startswith("probe"):
+            pri = 1
+        else:
+            pri = 0
+        return (pri, float(r.get("score") or 0))
 
     kept: list[dict] = []
-    for ptype in ("ascending", "descending"):
+    for ptype in ("ascending", "descending", "symmetrical"):
         subset = [r for r in all_rows if r["pattern_type"] == ptype]
         subset.sort(key=rank_key, reverse=True)
         kept.extend(subset[:max_per])

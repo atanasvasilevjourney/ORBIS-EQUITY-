@@ -24,6 +24,7 @@ import {
   type ChartStudyPrefs,
   type PriceMark,
 } from "@/lib/chartStudies";
+import { mergeChartLevels, structureLevelsFromCandles } from "@/lib/chartLevels";
 import { isEodStale, lastExpectedEodDate } from "@/lib/freshness";
 import type { VolatilityStudy } from "@/lib/chartVolatility";
 
@@ -157,6 +158,16 @@ export function ChartPane({
     }),
     [prefs, daily]
   );
+  const overlayLevels = useMemo(() => {
+    if (!daily || !chart?.candles?.length) return levels;
+    const last = chart.candles[chart.candles.length - 1]?.close ?? 0;
+    const structure = structureLevelsFromCandles(chart.candles);
+    const extra = [
+      ...(prefs.pivots ? structure.pivots : []),
+      ...(prefs.sr ? structure.swings : []),
+    ];
+    return mergeChartLevels(levels, extra, last);
+  }, [daily, chart?.candles, levels, prefs.pivots, prefs.sr]);
 
   const volPanel =
     daily && (prefs.atr || prefs.macd) && chart?.volatility && chart.candles.length >= 40;
@@ -270,7 +281,7 @@ export function ChartPane({
                 markTool={markTool}
                 onPlaceMark={placeMark}
                 segments={segments}
-                levels={warning || stale ? [] : levels}
+                levels={warning || stale ? [] : overlayLevels}
                 height={mainChartHeight}
                 onCrosshairBar={showQuoteStrip ? setCrosshair : undefined}
               />

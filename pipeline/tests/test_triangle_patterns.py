@@ -64,6 +64,7 @@ CFG = {
     "min_slope_pct_per_bar": 0.01,
     "max_slope_pct_per_bar": 10.0,
     "breakout_buffer_pct": 0.05,
+    "volume_confirm_multiple": 1.5,
 }
 
 
@@ -78,7 +79,7 @@ def test_ascending_triangle_on_crafted_bars():
     hit = detect_triangle(_crafted_ascending(), "ascending", CFG)
     assert hit is not None
     assert hit["pattern_type"] == "ascending"
-    assert hit["status"] in ("forming", "breakout_up")
+    assert hit["status"] in ("forming", "breakout_up", "probe_up")
 
 
 def test_descending_triangle_on_crafted_bars():
@@ -86,3 +87,16 @@ def test_descending_triangle_on_crafted_bars():
     assert hit is not None
     assert hit["pattern_type"] == "descending"
     assert "geometry" in hit
+
+
+def test_volume_spike_confirms_breakout():
+    quiet = _crafted_ascending()
+    quiet.loc[quiet.index[-1], "volume"] = 100
+    loud = _crafted_ascending()
+    loud.loc[loud.index[-1], "volume"] = 3_000_000
+    weak = detect_triangle(quiet, "ascending", CFG)
+    strong = detect_triangle(loud, "ascending", CFG)
+    assert weak is not None and weak["status"] == "probe_up"
+    assert strong is not None and strong["status"] == "breakout_up"
+    assert strong["volume_confirmed"] is True
+    assert strong["target"] > strong["resistance_price"]

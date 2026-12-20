@@ -29,7 +29,7 @@ type DbRow = {
 export type TriangleApiRow = {
   symbol: string;
   barDate: string;
-  patternType: "ascending" | "descending";
+  patternType: "ascending" | "descending" | "symmetrical";
   status: string;
   score: number | null;
   close: number | null;
@@ -37,13 +37,33 @@ export type TriangleApiRow = {
   resistancePrice: number | null;
   geometry: TriangleHit["geometry"] | null;
   companyName: string;
+  target: number | null;
+  stop: number | null;
+  rr: number | null;
+  volumeRatio: number | null;
+  volumeConfirmed: boolean;
 };
 
+function extrasFromGeometry(geom: Record<string, unknown> | null) {
+  const num = (key: string) => {
+    const v = geom?.[key];
+    return typeof v === "number" && Number.isFinite(v) ? v : null;
+  };
+  return {
+    target: num("target"),
+    stop: num("stop"),
+    rr: num("rr"),
+    volumeRatio: num("volume_ratio"),
+    volumeConfirmed: geom?.volume_confirmed === true,
+  };
+}
+
 function mapRow(r: DbRow, names: Map<string, string>): TriangleApiRow {
+  const extra = extrasFromGeometry(r.geometry);
   return {
     symbol: r.symbol,
     barDate: r.bar_date,
-    patternType: r.pattern_type as "ascending" | "descending",
+    patternType: r.pattern_type as TriangleApiRow["patternType"],
     status: r.status,
     score: r.score,
     close: r.close,
@@ -51,6 +71,7 @@ function mapRow(r: DbRow, names: Map<string, string>): TriangleApiRow {
     resistancePrice: r.resistance_price,
     geometry: (r.geometry as TriangleHit["geometry"]) ?? null,
     companyName: names.get(r.symbol) ?? r.symbol,
+    ...extra,
   };
 }
 
@@ -80,6 +101,11 @@ async function liveScanSample(symbols: string[], limit: number): Promise<Triangl
         resistancePrice: hit.resistancePrice,
         geometry: hit.geometry,
         companyName: sym,
+        target: hit.target,
+        stop: hit.stop,
+        rr: hit.rr,
+        volumeRatio: hit.volumeRatio,
+        volumeConfirmed: hit.volumeConfirmed,
       });
     }
   }
@@ -90,7 +116,11 @@ async function liveScanSample(symbols: string[], limit: number): Promise<Triangl
 export async function GET(req: NextRequest) {
   const filter = req.nextUrl.searchParams.get("filter") ?? "breakout";
   const symbol = req.nextUrl.searchParams.get("symbol")?.toUpperCase();
-  const pattern = req.nextUrl.searchParams.get("pattern") as "ascending" | "descending" | null;
+  const pattern = req.nextUrl.searchParams.get("pattern") as
+    | "ascending"
+    | "descending"
+    | "symmetrical"
+    | null;
 
   try {
     const sb = createServerClient();
@@ -146,7 +176,7 @@ export async function GET(req: NextRequest) {
     if (symbol) {
       const row = mapped.find((r) => r.symbol === symbol);
       const overlay = row
-        ? triangleGeometryToChart(row.geometry, row.patternType)
+        ? triangleGeometryToChart(row.geometry, row.patternType, { target: row.target, stop: row.stop })
         : { segments: [], levels: [] };
       return NextResponse.json({ symbol, row: row ?? null, overlay });
     }
@@ -159,7 +189,7 @@ export async function GET(req: NextRequest) {
       rows: mapped,
       dataSource: rows.length ? "triangle_setups" : "live_yahoo",
       disclaimer:
-        "Pattern math mirrors pillai-amal ascending-triangle breakout logic extended to descending break-up. Research only — not trade advice.",
+        "Breakouts need a close through the trendline and volume ≥ 1.5× the prior 20-bar average. Close-through without volume is a probe. Target is the triangle height; stop is the last opposite swing. Research only — not trade advice.",
     });
   } catch (err) {
     console.error("triangle api", err);

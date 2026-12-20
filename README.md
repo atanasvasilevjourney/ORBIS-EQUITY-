@@ -247,13 +247,17 @@ python -m pipeline.compute.daily_bias
 
 Surfaced at `/bias`, ticker **CHART** tab, `GET /api/bias`, and `GET /api/chart/[ticker]`. Paper ideas — not live orders, not investment advice.
 
-## Triangle breakout (ascending + descending)
+## Triangle breakout (symmetrical + ascending + descending)
 
-Daily pattern scanner inspired by [pillai-amal/Ascending_Triangle_Breakout_using_Python](https://github.com/pillai-amal/Ascending_Triangle_Breakout_using_Python), extended with **descending triangle break-up** (flat support + falling highs). Swing highs/lows, flat-leg tolerance, and breakout buffer live in `pipeline/triangle_scanner/config/triangle_scanner.yaml`.
+Daily pattern scanner inspired by [pillai-amal/Ascending_Triangle_Breakout_using_Python](https://github.com/pillai-amal/Ascending_Triangle_Breakout_using_Python). **Symmetrical** needs lower highs and higher lows. **Ascending** is flat resistance + rising support. **Descending** is flat support + falling resistance.
+
+A **confirmed breakout** is a close through the trendline **and** volume ≥ 1.5× the prior 20-bar average. Close-through without that volume spike is a `probe_*` (not listed under Breakout). Target is the triangle height projected from the break; stop is the last opposite swing inside the pattern. Setups with R:R under 1.2 keep a lower score. Thresholds live in `pipeline/triangle_scanner/config/triangle_scanner.yaml`.
 
 - **Pipeline:** `python -m pipeline.triangle_scanner.jobs.nightly` (LOOP universe, `triangle_setups` table — migration `029_triangle_scanner.sql`)
-- **UI:** `/triangle` — list + **TradingChart** overlays via new `segments` prop (sloped trendlines; levels for horizontal support)
+- **UI:** `/triangle` — list + **TradingChart** trendlines, measured target, and invalidation
 - **API:** `GET /api/triangle` (falls back to live Yahoo scan when DB empty)
+
+Daily charts also plot **floor pivots** (PP/R1/S1) and **swing S/R** from the study bar. Those are the same family of levels as Daily Bias.
 
 Research only — not investment advice.
 

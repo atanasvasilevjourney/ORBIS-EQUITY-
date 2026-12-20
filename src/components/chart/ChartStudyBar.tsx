@@ -18,6 +18,8 @@ const STUDIES: { key: keyof ChartStudyPrefs; label: string; title: string; daily
   { key: "bollinger", label: "BB", title: "Bollinger bands (20, 2)", dailyOnly: true },
   { key: "atr", label: "ATR", title: "ATR% pane", dailyOnly: true },
   { key: "macd", label: "MACD", title: "MACD pane", dailyOnly: true },
+  { key: "pivots", label: "PIVOT", title: "Floor pivots PP / R1 / R2 / S1 / S2 from the last completed daily bar", dailyOnly: true },
+  { key: "sr", label: "S/R", title: "Latest unique swing high and low; tagged cluster when they sit on a pivot", dailyOnly: true },
 ];
 
 function chip(active: boolean) {

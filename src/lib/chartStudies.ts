@@ -4,6 +4,8 @@ export type ChartStudyPrefs = {
   bollinger: boolean;
   atr: boolean;
   macd: boolean;
+  pivots: boolean;
+  sr: boolean;
 };
 
 export const STUDY_PREFS_KEY = "iskrel:chart-studies";
@@ -15,6 +17,8 @@ export function defaultStudyPrefs(research: boolean): ChartStudyPrefs {
     bollinger: false,
     atr: research,
     macd: research,
+    pivots: true,
+    sr: true,
   };
 }
 
@@ -31,6 +35,8 @@ export function loadStudyPrefs(research: boolean): ChartStudyPrefs {
       bollinger: parsed.bollinger ?? fallback.bollinger,
       atr: parsed.atr ?? fallback.atr,
       macd: parsed.macd ?? fallback.macd,
+      pivots: parsed.pivots ?? fallback.pivots,
+      sr: parsed.sr ?? fallback.sr,
     };
   } catch {
     return fallback;
