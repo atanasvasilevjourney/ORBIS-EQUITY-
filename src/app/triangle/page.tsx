@@ -14,7 +14,7 @@ import { triangleGeometryToChart, type TriangleHit } from "@/lib/trianglePattern
 type Row = {
   symbol: string;
   barDate: string;
-  patternType: "ascending" | "descending";
+  patternType: "ascending" | "descending" | "symmetrical";
   status: string;
   score: number | null;
   close: number | null;
@@ -22,6 +22,11 @@ type Row = {
   resistancePrice: number | null;
   geometry: TriangleHit["geometry"] | null;
   companyName: string;
+  target: number | null;
+  stop: number | null;
+  rr: number | null;
+  volumeRatio: number | null;
+  volumeConfirmed: boolean;
 };
 
 type Payload = {
@@ -54,6 +59,7 @@ function rowKey(r: Row) {
 function statusColor(status: string) {
   if (status === "breakout_up") return "var(--accent-bull)";
   if (status === "breakout_down") return "var(--accent-bear)";
+  if (status.startsWith("probe")) return "var(--accent-info)";
   return "var(--accent-warning)";
 }
 
@@ -61,7 +67,7 @@ export default function TrianglePage() {
   const [data, setData] = useState<Payload | null>(null);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<"breakout" | "forming" | "all">("breakout");
-  const [pattern, setPattern] = useState<"all" | "ascending" | "descending">("all");
+  const [pattern, setPattern] = useState<"all" | "ascending" | "descending" | "symmetrical">("all");
   const [selKey, setSelKey] = useState<string | null>(null);
   const [layoutMode, setLayoutMode] = useState<DeskLayoutMode>("split");
 
@@ -106,7 +112,10 @@ export default function TrianglePage() {
 
   const { segments, levels: patternLevels } = useMemo(() => {
     if (!row) return { segments: [], levels: [] as ChartLevel[] };
-    return triangleGeometryToChart(row.geometry, row.patternType);
+    return triangleGeometryToChart(row.geometry, row.patternType, {
+      target: row.target,
+      stop: row.stop,
+    });
   }, [row]);
 
   const levels = useMemo((): ChartLevel[] => {
@@ -131,7 +140,17 @@ export default function TrianglePage() {
           className="text-[10px] font-terminal px-2 py-0.5 rounded border"
           style={{ borderColor: statusColor(row.status), color: statusColor(row.status) }}
         >
-          {row.patternType} · {row.status} · close {fmt(row.close)} · S {fmt(row.supportPrice)} · R {fmt(row.resistancePrice)}
+          {row.patternType} · {row.status}
+          {row.status.startsWith("breakout") && row.volumeConfirmed
+            ? " · VOL OK"
+            : row.volumeRatio != null
+              ? ` · vol ${row.volumeRatio.toFixed(1)}×`
+              : ""}
+          {" "}
+          · S {fmt(row.supportPrice)} · R {fmt(row.resistancePrice)}
+          {row.target != null ? ` · tgt ${fmt(row.target)}` : ""}
+          {row.stop != null ? ` · stop ${fmt(row.stop)}` : ""}
+          {row.rr != null ? ` · ${fmt(row.rr, 1)}R` : ""}
         </span>
       )
     : null;
@@ -141,7 +160,7 @@ export default function TrianglePage() {
       <ModuleHeader
         module="TRI"
         title="TRIANGLE BREAKOUT"
-        description="Ascending & descending triangles on daily OHLC — pillai-style flat/rising legs with breakout detection. Chart overlays use the shared TradingChart engine (segment layer)."
+        description="Symmetrical, ascending, and descending triangles. A breakout is a close through the trendline with volume ≥ 1.5× the prior 20-bar average. Target is the triangle height; stop sits inside the last opposite swing."
         source="EOD · LOOP universe"
         accent="var(--accent-warning)"
       />
@@ -186,7 +205,7 @@ export default function TrianglePage() {
             {f.toUpperCase()}
           </button>
         ))}
-        {(["all", "ascending", "descending"] as const).map((p) => (
+        {(["all", "symmetrical", "ascending", "descending"] as const).map((p) => (
           <button
             key={p}
             type="button"
@@ -197,7 +216,7 @@ export default function TrianglePage() {
                 : "border-[var(--border)] text-[var(--text-muted)]"
             }`}
           >
-            {p === "all" ? "BOTH" : p.toUpperCase()}
+            {p === "all" ? "ALL TYPES" : p.toUpperCase()}
           </button>
         ))}
       </div>
@@ -222,16 +241,18 @@ export default function TrianglePage() {
                   <SortableTh columnKey="patternType" label="TYPE" levels={sortLevels} onSort={onHeaderClick} />
                   <SortableTh columnKey="status" label="STATUS" levels={sortLevels} onSort={onHeaderClick} />
                   <SortableTh columnKey="score" label="SCORE" levels={sortLevels} align="right" onSort={onHeaderClick} />
+                  <th className="px-3 py-2 text-right">VOL</th>
+                  <th className="px-3 py-2 text-right">TGT</th>
                 </tr>
               </thead>
               <tbody>
                 {loading ? (
                   <tr>
-                    <td colSpan={4} className="px-3 py-8 text-center text-[var(--text-muted)]">Loading…</td>
+                    <td colSpan={6} className="px-3 py-8 text-center text-[var(--text-muted)]">Loading…</td>
                   </tr>
                 ) : !sortedRows.length ? (
                   <tr>
-                    <td colSpan={4} className="px-3 py-8 text-center text-[var(--text-muted)]">
+                    <td colSpan={6} className="px-3 py-8 text-center text-[var(--text-muted)]">
                       No setups. Run: python -m pipeline.triangle_scanner.jobs.nightly
                     </td>
                   </tr>
@@ -255,6 +276,14 @@ export default function TrianglePage() {
                           {r.status}
                         </td>
                         <td className="px-3 py-2 text-right">{fmt(r.score, 1)}</td>
+                        <td className="px-3 py-2 text-right text-xs">
+                          {r.status.startsWith("breakout") && r.volumeConfirmed
+                            ? "OK"
+                            : r.volumeRatio != null
+                              ? `${r.volumeRatio.toFixed(1)}×`
+                              : "—"}
+                        </td>
+                        <td className="px-3 py-2 text-right">{fmt(r.target)}</td>
                       </tr>
                     );
                   })

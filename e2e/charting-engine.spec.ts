@@ -96,9 +96,129 @@ test("analysis chart shows ATR% volatility pane with SMA and MACD", async ({ pag
   await expect(page.getByRole("button", { name: "VOL", exact: true })).toHaveAttribute("aria-pressed", "true");
   await page.getByRole("button", { name: "RSI", exact: true }).click();
   await expect(page.getByRole("button", { name: "RSI", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("button", { name: "PIVOT", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("button", { name: "S/R", exact: true })).toHaveAttribute("aria-pressed", "true");
   await page.getByRole("button", { name: "MARK", exact: true }).click();
   await expect(page.getByRole("button", { name: "MARK", exact: true })).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator(".tv-lightweight-charts")).toHaveCount(1);
+});
+
+test("daily chart overlays floor pivots and unique swing S/R", async ({ page }) => {
+  const candles = Array.from({ length: 40 }, (_, i) => {
+    const d = new Date("2024-01-02T12:00:00Z");
+    d.setUTCDate(d.getUTCDate() + i);
+    return {
+      time: d.toISOString().slice(0, 10),
+      open: 100,
+      high: i === 20 ? 130 : 105,
+      low: i === 12 ? 80 : 95,
+      close: 100,
+      volume: 1_000_000,
+    };
+  });
+  await desks(page);
+  await page.route("**/api/chart/**", (route) =>
+    route.fulfill({
+      json: {
+        ticker: "MSFT",
+        interval: "1d",
+        source: "prices_daily",
+        basis: "raw",
+        candles,
+      },
+    })
+  );
+  await page.goto("/chart?module=analysis");
+  await expect(page.getByRole("button", { name: "PIVOT", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("button", { name: "S/R", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator(".tv-lightweight-charts")).toBeVisible();
+  await page.screenshot({ path: "/opt/cursor/artifacts/chart-pivots-sr.png", fullPage: true });
+  await page.getByRole("button", { name: "PIVOT", exact: true }).click();
+  await expect(page.getByRole("button", { name: "PIVOT", exact: true })).toHaveAttribute("aria-pressed", "false");
+  await page.getByRole("button", { name: "PIVOT", exact: true }).click();
+  await expect(page.getByRole("button", { name: "PIVOT", exact: true })).toHaveAttribute("aria-pressed", "true");
+});
+
+test("price-action view hides indicators and keeps the mark tool", async ({ page }) => {
+  const candles = Array.from({ length: 40 }, (_, i) => {
+    const d = new Date("2024-01-02T12:00:00Z");
+    d.setUTCDate(d.getUTCDate() + i);
+    return {
+      time: d.toISOString().slice(0, 10),
+      open: 100,
+      high: 105,
+      low: 95,
+      close: 100,
+      volume: 1_000_000,
+    };
+  });
+  await desks(page);
+  await page.route("**/api/chart/**", (route) =>
+    route.fulfill({
+      json: { ticker: "MSFT", interval: "1d", source: "prices_daily", basis: "raw", candles },
+    })
+  );
+  await page.goto("/chart?module=analysis");
+  await expect(page.getByRole("button", { name: "PA", exact: true })).toHaveAttribute("aria-pressed", "false");
+  await page.getByRole("button", { name: "PA", exact: true }).click();
+  await expect(page.getByRole("button", { name: "PA", exact: true })).toHaveAttribute("aria-pressed", "true");
+  for (const name of ["VOL", "SMA", "EMA", "PIVOT", "S/R"]) {
+    await expect(page.getByRole("button", { name, exact: true })).toHaveAttribute("aria-pressed", "false");
+  }
+  await page.getByRole("button", { name: "MARK", exact: true }).click();
+  await expect(page.getByRole("button", { name: "MARK", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await page.screenshot({ path: "/opt/cursor/artifacts/chart-price-action.png", fullPage: true });
+  await page.getByRole("button", { name: "PA", exact: true }).click();
+  await expect(page.getByRole("button", { name: "PA", exact: true })).toHaveAttribute("aria-pressed", "false");
+  await expect(page.getByRole("button", { name: "VOL", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("button", { name: "PIVOT", exact: true })).toHaveAttribute("aria-pressed", "true");
+});
+
+test("triangle desk lists volume confirmation, measured target, and symmetrical filter", async ({ page }) => {
+  await desks(page);
+  await page.route("**/api/triangle**", (route) =>
+    route.fulfill({
+      json: {
+        asOfDate: "2024-02-20",
+        headline: "1 triangle setups · volume-confirmed",
+        names: 1,
+        dataSource: "live_yahoo",
+        disclaimer:
+          "Breakouts need a close through the trendline and volume ≥ 1.5× the prior 20-bar average. Close-through without volume is a probe.",
+        rows: [
+          {
+            symbol: "MSFT",
+            barDate: "2024-02-20",
+            patternType: "symmetrical",
+            status: "breakout_up",
+            score: 72,
+            close: 420,
+            supportPrice: 400,
+            resistancePrice: 410,
+            geometry: {
+              support: { from: "2024-01-02", to: "2024-02-20", price: 400, price_start: 390, price_end: 400 },
+              resistance: { from: { time: "2024-01-02", price: 430 }, to: { time: "2024-02-20", price: 410 } },
+            },
+            companyName: "Microsoft",
+            target: 420,
+            stop: 395,
+            rr: 1.8,
+            volumeRatio: 1.8,
+            volumeConfirmed: true,
+          },
+        ],
+      },
+    })
+  );
+  await page.goto("/triangle");
+  await expect(page.getByRole("heading", { name: "TRIANGLE BREAKOUT" })).toBeVisible();
+  await expect(page.getByText(/A breakout is a close through the trendline with volume/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "SYMMETRICAL" })).toBeVisible();
+  await expect(page.getByText("VOL OK", { exact: false })).toBeVisible();
+  await expect(page.getByText(/tgt 420/)).toBeVisible();
+  await expect(page.getByRole("columnheader", { name: "VOL" })).toBeVisible();
+  await expect(page.getByRole("columnheader", { name: "TGT" })).toBeVisible();
+  await page.screenshot({ path: "/opt/cursor/artifacts/triangle-volume-target.png", fullPage: true });
 });
 
 test("mobile list opens the selected chart and hands off to watchlist and Portfolio Studio", async ({ page }) => {

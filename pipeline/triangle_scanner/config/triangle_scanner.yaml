@@ -1,4 +1,5 @@
-# Triangle pattern scanner — ascending (pillai-style) + descending break-up.
+# Triangle pattern scanner — ascending, descending, symmetrical.
+# Breakouts require close through the trendline AND volume ≥ 1.5× 20-bar average.
 # Thresholds are the single source of truth; do not hardcode in code.
 
 lookback_bars: 80
@@ -9,6 +10,7 @@ flat_tolerance_pct: 1.8
 min_slope_pct_per_bar: 0.02
 max_slope_pct_per_bar: 2.5
 breakout_buffer_pct: 0.15
+volume_confirm_multiple: 1.5
 min_price: 5.0
 max_setups_per_type: 40
 universe:

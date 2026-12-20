@@ -6,11 +6,11 @@ import Link from "next/link";
 import { BiasChip } from "@/components/scoreboard/BiasChip";
 import { AgreementDots } from "@/components/scoreboard/AgreementDots";
 import {
-  TradingChart,
   type Candle,
   type ChartLevel,
   type SwingEmaLines,
 } from "@/components/chart/TradingChart";
+import { ChartPane } from "@/components/desk/ChartPane";
 import { recordRecentTicker } from "@/components/command/CommandPalette";
 import { chartTickerHref } from "@/components/charting-engine/modules";
 import { formatMarketCap } from "@/lib/marketCap";
@@ -627,53 +627,48 @@ export default function TickerPage() {
       {/* Tab content */}
       {tab === "chart" && (
         <div className="space-y-3">
-          <div className="flex items-center justify-between">
-            <div className="text-sm font-terminal" style={{
-              color: bias?.bias === "LONG" ? "var(--accent-bull)" : bias?.bias === "SHORT" ? "var(--accent-bear)" : "var(--text-muted)",
-            }}>
-              {bias
-                ? `Bias: ${bias.bias} · Confidence: ${bias.confidence}`
-                : data?.offIndexDesk
-                  ? "Daily bias: index universe only (nightly EOD batch). Chart uses live Yahoo EOD when not in prices_daily — delayed, not lookahead."
-                  : "No daily-bias row for this symbol yet — run python -m pipeline.compute.daily_bias for index names"}
-            </div>
-            <div className="flex gap-1">
-              {(["1d", "5m"] as const).map((tf) => (
-                <button
-                  key={tf}
-                  onClick={() => setChartTf(tf)}
-                  className={`px-2 py-1 text-[10px] font-terminal rounded border ${
-                    chartTf === tf
-                      ? "border-[var(--accent-info)] text-[var(--accent-info)] bg-[var(--badge-bg)]"
-                      : "border-[var(--border)] text-[var(--text-muted)]"
-                  }`}
-                >
-                  {tf.toUpperCase()}
-                </button>
-              ))}
-            </div>
+          <div className="text-sm font-terminal" style={{
+            color: bias?.bias === "LONG" ? "var(--accent-bull)" : bias?.bias === "SHORT" ? "var(--accent-bear)" : "var(--text-muted)",
+          }}>
+            {bias
+              ? `Bias: ${bias.bias} · Confidence: ${bias.confidence}`
+              : data?.offIndexDesk
+                ? "Daily bias: index universe only (nightly EOD batch). Chart uses live Yahoo EOD when not in prices_daily — delayed, not lookahead."
+                : "No daily-bias row for this symbol yet — run python -m pipeline.compute.daily_bias for index names"}
           </div>
           <div className="rounded border border-[var(--border)] bg-[var(--card-bg)] overflow-hidden">
-            <div className="px-3 py-1 text-[10px] font-terminal text-[var(--text-muted)] tracking-widest border-b border-[var(--border)]">
-              {ticker} · {chart?.interval ?? chartTf} · {chart?.source ?? "…"}
-              {chart?.source === "yahoo_eod" ? " · Yahoo EOD (desk / off-index)" : ""}
-              {chart?.interval === "5m"
-                ? overlayOk
-                  ? " · Yahoo 5m · session VWAP + week AVWAP · EOD levels"
-                  : " · Yahoo 5m · VWAP on tape · EOD levels hidden (price disagree)"
-                : swingChart || chart?.swing
-                  ? " · EMA 50 / 49 · EMA 200 ribbon"
-                  : ""}
+            <div className="flex flex-wrap items-center gap-2 px-3 py-1 text-[10px] font-terminal text-[var(--text-muted)] tracking-widest border-b border-[var(--border)]">
+              <span>
+                {ticker} · {chart?.interval ?? chartTf} · {chart?.source ?? "…"}
+                {chart?.source === "yahoo_eod" ? " · Yahoo EOD (desk / off-index)" : ""}
+                {chart?.interval === "5m" && !overlayOk ? " · EOD levels hidden (price disagree)" : ""}
+              </span>
+              <div className="flex gap-1 ml-auto">
+                {(["1d", "5m"] as const).map((tf) => (
+                  <button
+                    key={tf}
+                    type="button"
+                    onClick={() => setChartTf(tf)}
+                    aria-pressed={chartTf === tf}
+                    className={`px-2 py-1 text-[10px] font-terminal rounded border ${
+                      chartTf === tf
+                        ? "border-[var(--accent-info)] text-[var(--accent-info)] bg-[var(--badge-bg)]"
+                        : "border-[var(--border)] text-[var(--text-muted)]"
+                    }`}
+                  >
+                    {tf.toUpperCase()}
+                  </button>
+                ))}
+              </div>
             </div>
-            <TradingChart
-              candles={chart?.candles ?? []}
-              sma={chart?.interval === "1d" ? chart?.sma20 : undefined}
-              swing={
-                chart?.interval === "1d" && (swingChart || chart?.swing) ? chart?.swing : undefined
-              }
-              vwapSession={chart?.interval === "5m" ? chart?.vwapSession : undefined}
-              vwapAnchored={chart?.interval === "5m" ? chart?.vwapAnchored : undefined}
+            <ChartPane
+              symbol={ticker}
+              companyName={u?.company_name ?? undefined}
+              interval={chartTf}
               levels={chartLevels}
+              height={480}
+              showVolatilityStudy
+              embedded
             />
           </div>
           {bias && (

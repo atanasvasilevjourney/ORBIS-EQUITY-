@@ -107,7 +107,7 @@ function drawableLevels(levels: ChartLevel[]) {
   const ideaLines = levels.filter((level) => level.title.startsWith("idea "));
   const other = levels.filter((level) => !level.title.startsWith("idea "));
   const seen = new Set<string>();
-  return [...ideaLines, ...other.slice(0, 8)].filter((level) => {
+  return [...ideaLines, ...other.slice(0, 12)].filter((level) => {
     const key = `${level.title}:${level.price}`;
     if (seen.has(key) || !Number.isFinite(level.price)) return false;
     seen.add(key);
@@ -608,7 +608,7 @@ export function TradingChart({
           lineWidth: 1,
           lineStyle: lv.dashed ? LineStyle.Dashed : LineStyle.Solid,
           axisLabelVisible: true,
-          title: "",
+          title: lv.title.length > 14 ? lv.title.slice(0, 12) : lv.title,
         });
         priceLinesRef.current.push(line);
       }
