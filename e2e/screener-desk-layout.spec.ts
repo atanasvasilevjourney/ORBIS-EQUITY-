@@ -112,7 +112,7 @@ test("screener desk layout: split, list, fullscreen chart", async ({ page }) => 
 
   await layoutBar.getByRole("button", { name: "LIST", exact: true }).click();
   await expect(page.getByText("WATCHLIST · SCAN")).toBeVisible();
-  await expect(page.getByText("CHART · EMA RIBBON")).toHaveCount(0);
+  await expect(page.getByText("CHART · DAILY")).toHaveCount(0);
 
   await layoutBar.getByRole("button", { name: "CHART", exact: true }).click();
   await expect(page.getByText("Esc · SPLIT to restore")).toBeVisible();

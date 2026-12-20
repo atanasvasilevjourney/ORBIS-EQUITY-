@@ -17,6 +17,7 @@ import { barDate, chartWarning, selectSession, validSeries } from "@/lib/chartIn
 import { ChartStudyBar } from "@/components/chart/ChartStudyBar";
 import { VolatilityStudyHeader } from "@/components/chart/VolatilityStudyHeader";
 import {
+  isPriceAction,
   loadMarks,
   loadStudyPrefs,
   saveMarks,
@@ -26,7 +27,7 @@ import {
   type PriceMark,
   type StudyIndicatorKey,
 } from "@/lib/chartStudies";
-import { mergeChartLevels, structureLevelsFromCandles } from "@/lib/chartLevels";
+import { drawingLevels, mergeChartLevels, structureLevelsFromCandles } from "@/lib/chartLevels";
 import { isEodStale, lastExpectedEodDate } from "@/lib/freshness";
 import type { VolatilityStudy } from "@/lib/chartVolatility";
 
@@ -62,6 +63,8 @@ type Props = {
   showQuoteStrip?: boolean;
   /** Daily technical pane: ATR% with SMA and MACD (research modules). */
   showVolatilityStudy?: boolean;
+  /** Skip the symbol/quote header when the parent already owns that chrome. */
+  embedded?: boolean;
 };
 
 export function ChartPane({
@@ -80,6 +83,7 @@ export function ChartPane({
   quoteRow = null,
   showQuoteStrip = false,
   showVolatilityStudy = false,
+  embedded = false,
 }: Props) {
   const { data, loading, status, retry } = useDeskData<ChartPayload>(
     symbol ? `/api/chart/${encodeURIComponent(symbol)}?interval=${interval}${rawDaily ? "&basis=raw" : ""}` : null
@@ -168,6 +172,7 @@ export function ChartPane({
     [prefs, daily]
   );
   const overlayLevels = useMemo(() => {
+    if (isPriceAction(prefs)) return drawingLevels(levels);
     if (!daily || !chart?.candles?.length) return levels;
     const last = chart.candles[chart.candles.length - 1]?.close ?? 0;
     const structure = structureLevelsFromCandles(chart.candles);
@@ -176,7 +181,7 @@ export function ChartPane({
       ...(prefs.sr ? structure.swings : []),
     ];
     return mergeChartLevels(levels, extra, last);
-  }, [daily, chart?.candles, levels, prefs.pivots, prefs.sr]);
+  }, [daily, chart?.candles, levels, prefs]);
 
   const volPanel =
     daily && (prefs.atr || prefs.macd) && chart?.volatility && chart.candles.length >= 40;
@@ -192,40 +197,50 @@ export function ChartPane({
     );
   }
 
+  const intervalButtons = onIntervalChange ? (
+    <div className="flex gap-1">
+      {(["1d", "5m"] as const).map((tf) => (
+        <button
+          key={tf}
+          type="button"
+          onClick={() => interval === tf ? retry() : onIntervalChange(tf)}
+          aria-pressed={(chart?.interval ?? interval) === tf}
+          className={`px-2 py-1.5 text-xs font-terminal rounded border ${
+            (chart?.interval ?? interval) === tf
+              ? "border-[var(--accent-info)] text-[var(--accent-info)] bg-[var(--badge-bg)]"
+              : "border-[var(--border)] text-[var(--text-muted)]"
+          }`}
+        >
+          {tf.toUpperCase()}
+        </button>
+      ))}
+    </div>
+  ) : null;
+
   return (
     <div className="flex flex-col h-full min-h-0">
-      <div className="flex flex-wrap items-center gap-2 px-3 py-2 border-b border-[var(--border)] bg-[var(--surface-alt)] shrink-0">
-        <Link href={`/ticker/${encodeURIComponent(symbol)}?swing=1`} className="font-terminal font-bold text-[var(--accent-info)] hover:underline">
-          {symbol}
-        </Link>
-        {companyName && <span className="text-[10px] text-[var(--text-muted)] truncate max-w-[200px]">{companyName}</span>}
-        {last && <strong className="font-terminal text-sm">{last.close.toFixed(2)}</strong>}
-        {onIntervalChange && (
-          <div className="flex gap-1 ml-2">
-            {(["1d", "5m"] as const).map((tf) => (
-              <button
-                key={tf}
-                type="button"
-                onClick={() => interval === tf ? retry() : onIntervalChange(tf)}
-                aria-pressed={(chart?.interval ?? interval) === tf}
-                className={`px-2 py-1.5 text-xs font-terminal rounded border ${
-                  (chart?.interval ?? interval) === tf
-                    ? "border-[var(--accent-info)] text-[var(--accent-info)] bg-[var(--badge-bg)]"
-                    : "border-[var(--border)] text-[var(--text-muted)]"
-                }`}
-              >
-                {tf.toUpperCase()}
-              </button>
-            ))}
-          </div>
-        )}
-        {toolbarExtra}
-        {showQuoteStrip && (
-          <span className="ml-auto text-[10px] text-[var(--text-muted)] hidden lg:inline">
-            ↑↓ symbol · D daily · 5 intraday
-          </span>
-        )}
-      </div>
+      {!embedded && (
+        <div className="flex flex-wrap items-center gap-2 px-3 py-2 border-b border-[var(--border)] bg-[var(--surface-alt)] shrink-0">
+          <Link href={`/ticker/${encodeURIComponent(symbol)}?swing=1`} className="font-terminal font-bold text-[var(--accent-info)] hover:underline">
+            {symbol}
+          </Link>
+          {companyName && <span className="text-[10px] text-[var(--text-muted)] truncate max-w-[200px]">{companyName}</span>}
+          {last && <strong className="font-terminal text-sm">{last.close.toFixed(2)}</strong>}
+          {intervalButtons && <div className="ml-2">{intervalButtons}</div>}
+          {toolbarExtra}
+          {showQuoteStrip && (
+            <span className="ml-auto text-[10px] text-[var(--text-muted)] hidden lg:inline">
+              ↑↓ symbol · D daily · 5 intraday
+            </span>
+          )}
+        </div>
+      )}
+      {embedded && (intervalButtons || toolbarExtra) && (
+        <div className="flex flex-wrap items-center gap-2 px-3 py-1 border-b border-[var(--border)] bg-[var(--surface-alt)] shrink-0">
+          {intervalButtons}
+          {toolbarExtra}
+        </div>
+      )}
       {chart && last && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-[11px] font-terminal text-[var(--text-secondary)]">
           <span>{chart.interval === "1d" ? (chart.basis === "raw" ? "Raw daily" : "Adjusted daily") : "5m · UTC axis"} · {chart.source} · {date}

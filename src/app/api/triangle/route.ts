@@ -78,7 +78,12 @@ function mapRow(r: DbRow, names: Map<string, string>): TriangleApiRow {
 async function liveScanSample(symbols: string[], limit: number): Promise<TriangleApiRow[]> {
   const out: TriangleApiRow[] = [];
   for (const sym of symbols.slice(0, limit)) {
-    const bars = await fetchYahooDaily(sym, "2y");
+    let bars;
+    try {
+      bars = await fetchYahooDaily(sym, "2y");
+    } catch {
+      continue;
+    }
     if (bars.length < TRIANGLE_DEFAULTS.lookbackBars) continue;
     const candles: Candle[] = bars.map((b) => ({
       time: b.date,
@@ -193,6 +198,13 @@ export async function GET(req: NextRequest) {
     });
   } catch (err) {
     console.error("triangle api", err);
-    return NextResponse.json({ rows: [], error: "triangle_scan_failed" }, { status: 500 });
+    return NextResponse.json({
+      rows: [],
+      names: 0,
+      asOfDate: null,
+      headline: "Triangle scan unavailable",
+      disclaimer: "Could not load triangle setups. Retry, or run the nightly scanner.",
+      error: "triangle_scan_failed",
+    });
   }
 }

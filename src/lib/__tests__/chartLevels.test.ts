@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { classicPivots, mergeChartLevels, structureLevelsFromCandles, swingHighLow } from "@/lib/chartLevels";
+import {
+  classicPivots,
+  drawingLevels,
+  mergeChartLevels,
+  structureLevelsFromCandles,
+  swingHighLow,
+} from "@/lib/chartLevels";
 
 describe("chartLevels", () => {
   it("computes floor pivots from H L C", () => {
@@ -42,5 +48,17 @@ describe("chartLevels", () => {
     );
     expect(merged).toHaveLength(1);
     expect(merged[0].title).toBe("S1 · cluster");
+  });
+
+  it("keeps idea and pattern drawings when stripping auto indicator levels", () => {
+    const kept = drawingLevels([
+      { price: 100, title: "PP", color: "blue" },
+      { price: 101, title: "Pivot", color: "gray" },
+      { price: 102, title: "SMA 20", color: "gray" },
+      { price: 90, title: "idea 1 LONG @ 90", color: "orange" },
+      { price: 95, title: "triangle support", color: "green" },
+      { price: 110, title: "Prior high", color: "gray" },
+    ]);
+    expect(kept.map((l) => l.title)).toEqual(["idea 1 LONG @ 90", "triangle support", "Prior high"]);
   });
 });

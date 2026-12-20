@@ -182,13 +182,7 @@ export function Workspace<R extends EngineRow>({
           <DeskSplitLayout
             mode={mode} compact={compact} onModeChange={onModeChange}
             listTitle={listTitle}
-            chartTitle={
-              interval === "5m"
-                ? "CHART · INTRADAY"
-                : id === "analysis" || id === "bias"
-                  ? "CHART · EMA + VOL"
-                  : "CHART · EMA RIBBON"
-            }
+            chartTitle={interval === "5m" ? "CHART · INTRADAY" : "CHART · DAILY"}
             variant={tos ? "tos" : "default"} workspaceMinHeight={510}
             toolbarExtra={compact && <span className="ml-auto text-xs text-[var(--text-secondary)]">{selected.symbol} · Paper only</span>}
             list={table?.(selected.id, select, mode === "list" && !compact) ??

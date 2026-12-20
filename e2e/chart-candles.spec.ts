@@ -53,6 +53,8 @@ test("ticker chart renders candlestick canvas", async ({ page }) => {
   await expect(page.getByText(/Loading A\.\.\./)).toBeHidden({ timeout: 15_000 });
   await expect(page.getByRole("button", { name: "CHART" })).toBeVisible();
   await expect(page.getByText(/A · 1d · prices_daily/)).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole("button", { name: "PA", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "PIVOT", exact: true })).toBeVisible();
 
   const chartPane = page.locator(".tv-lightweight-charts").first();
   await expect(chartPane).toBeVisible({ timeout: 15_000 });
@@ -80,4 +82,11 @@ test("ticker chart renders candlestick canvas", async ({ page }) => {
     return { ok: lum > 8 && lum < 250, lum, rgb: [d[0], d[1], d[2]] };
   }, { w: canvasBox!.width, h: canvasBox!.height });
   expect(pixel.ok, `chart canvas looked blank (rgb=${pixel.rgb}, lum=${pixel.lum})`).toBe(true);
+
+  if (process.env.WALKTHROUGH_SHOT) {
+    await page.screenshot({ path: process.env.WALKTHROUGH_SHOT, fullPage: true });
+    await page.getByRole("button", { name: "PA", exact: true }).click();
+    const paShot = process.env.WALKTHROUGH_SHOT.replace(/(\.[a-z]+)$/i, "-pa$1");
+    await page.screenshot({ path: paShot, fullPage: true });
+  }
 });

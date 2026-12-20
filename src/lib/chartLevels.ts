@@ -107,6 +107,24 @@ export function structureLevelsFromCandles(candles: Candle[]): {
   return { pivots, swings };
 }
 
+/** Auto studies (pivots, SMA, swings) vs drawings (ideas, triangle legs, prior/OR). */
+export function isAutoIndicatorLevel(level: ChartLevel): boolean {
+  const title = level.title.trim();
+  if (title.startsWith("idea ")) return false;
+  if (/^(triangle\b|measured\b|invalidation\b|resistance\b|support\b)/i.test(title)) return false;
+  if (/^Prior /i.test(title) || /^OR /i.test(title)) return false;
+  if (/^(R[123]|S[123]|PP)\b/.test(title)) return true;
+  if (/^Pivot/i.test(title)) return true;
+  if (/^SMA |^EMA /i.test(title)) return true;
+  if (/^swing /i.test(title)) return true;
+  if (title.includes("cluster")) return true;
+  return false;
+}
+
+export function drawingLevels(levels: ChartLevel[]): ChartLevel[] {
+  return levels.filter((level) => !isAutoIndicatorLevel(level));
+}
+
 export function mergeChartLevels(base: ChartLevel[], extra: ChartLevel[], lastPrice: number): ChartLevel[] {
   const out = base.map((row) => ({ ...row }));
   const ranked = [...extra].sort(
