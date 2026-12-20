@@ -64,6 +64,60 @@ def sector_etf(name: str | None) -> str | None:
     return SECTOR_ETF.get(sector_key(name))
 
 
+def adjusted_open(raw_open, raw_close, adj_close) -> float | None:
+    """Scale the raw open onto the adjusted close series."""
+    try:
+        opened = float(raw_open)
+        closed = float(raw_close)
+        adjusted = float(adj_close)
+    except (TypeError, ValueError):
+        return None
+    if opened <= 0 or closed <= 0 or adjusted <= 0:
+        return None
+    return opened * (adjusted / closed)
+
+
+def frame_from_ohlc(rows: list[dict]) -> pd.DataFrame | None:
+    """Build an open/close frame. Each row needs date, open, close, and adj_close."""
+    built: list[dict] = []
+    for row in rows:
+        closed = row.get("adj_close")
+        if closed is None:
+            closed = row.get("close")
+        opened = adjusted_open(row.get("open"), row.get("close"), closed)
+        try:
+            close_px = float(closed)
+        except (TypeError, ValueError):
+            continue
+        if opened is None or close_px <= 0 or not row.get("date"):
+            continue
+        built.append({"date": row["date"], "open": opened, "close": close_px})
+    if not built:
+        return None
+    return pd.DataFrame(built)
+
+
+def attach_sector_etfs(frames: dict[str, pd.DataFrame], fetch) -> list[str]:
+    """Fill the eleven sector funds from ``fetch(symbol) -> rows``.
+
+    ``prices_daily`` does not list these ETFs. The book uses the fetched
+    series for the run. A symbol that fails to fetch keeps any frame already
+    present. Returns the tickers that were loaded.
+    """
+    loaded: list[str] = []
+    for symbol in sorted(set(SECTOR_ETF.values())):
+        try:
+            rows = fetch(symbol)
+        except Exception:
+            continue
+        built = frame_from_ohlc(list(rows or []))
+        if built is None or built.empty:
+            continue
+        frames[symbol] = built
+        loaded.append(symbol)
+    return loaded
+
+
 def trailing_sma(close: np.ndarray, period: int) -> np.ndarray:
     values = np.asarray(close, dtype=float)
     out = np.full(len(values), np.nan)
@@ -179,7 +233,7 @@ def replay_book(prices: dict[str, pd.DataFrame], sectors: dict[str, str]) -> Lea
     if not frames:
         return None
     features = {symbol: _features(frame) for symbol, frame in frames.items()}
-    dates = sorted(set().union(*[frame.index for frame in features.values()]))
+    dates = session_dates(features, sectors)
     if len(dates) < RETURN_PERIOD + 2:
         return None
 
@@ -247,6 +301,22 @@ def replay_book(prices: dict[str, pd.DataFrame], sectors: dict[str, str]) -> Lea
         for rank, (symbol, sector, etf, ret20, ext) in enumerate(pending, start=1)
     ]
     return LeaderBook(as_of=last.date().isoformat(), held=held_rows, queued=queued)
+
+
+def session_dates(features: dict[str, pd.DataFrame], sectors: dict[str, str]) -> list[pd.Timestamp]:
+    """Dates shared by at least half the candidate stocks.
+
+    A sector fund, or a handful of names, can print a newer bar than the
+    rest of the tape. That bar is not a book session: using it as the clock
+    would exit everyone and leave the next-open list empty.
+    """
+    counts: dict[pd.Timestamp, int] = {}
+    symbols = [symbol for symbol in sectors if symbol in features]
+    for symbol in symbols:
+        for day in features[symbol].index:
+            counts[day] = counts.get(day, 0) + 1
+    need = max(1, len(symbols) // 2)
+    return sorted(day for day, count in counts.items() if count >= need)
 
 
 def index_of(dates: list[pd.Timestamp], day: pd.Timestamp) -> int:

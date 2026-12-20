@@ -18,7 +18,13 @@ import pandas as pd
 from dotenv import load_dotenv
 from supabase import create_client
 
-from pipeline.compute.leader_scan_math import SECTOR_ETF, replay_book, sector_etf
+from pipeline.compute.leader_scan_math import (
+    SECTOR_ETF,
+    adjusted_open,
+    attach_sector_etfs,
+    replay_book,
+    sector_etf,
+)
 from pipeline.universe_filters import research_desk_symbols
 from pipeline.utils.price_series import effective_close, has_adjustment_break
 from pipeline.utils.supabase import fetch_all
@@ -37,15 +43,36 @@ def _sb():
 
 
 def _adjusted_open(raw_open, raw_close, adj_close) -> float | None:
-    try:
-        opened = float(raw_open)
-        closed = float(raw_close)
-        adjusted = float(adj_close)
-    except (TypeError, ValueError):
-        return None
-    if opened <= 0 or closed <= 0 or adjusted <= 0:
-        return None
-    return opened * (adjusted / closed)
+    return adjusted_open(raw_open, raw_close, adj_close)
+
+
+# About sixteen years of sessions. The held book is path-dependent, so the
+# sector funds need the same span as the stock tape, not a short lookback.
+ETF_HISTORY_BARS = 4000
+
+
+def _load_sector_etfs(frames: dict[str, pd.DataFrame]) -> list[str]:
+    from pipeline.clients.cash_eod import fetch_daily_bars
+
+    def _fetch(symbol: str):
+        bars, _source = fetch_daily_bars(symbol, country="US", bars=ETF_HISTORY_BARS)
+        return [
+            {
+                "date": bar.date,
+                "open": bar.open,
+                "close": bar.close,
+                "adj_close": bar.adj_close if bar.adj_close is not None else bar.close,
+            }
+            for bar in bars
+        ]
+
+    loaded = attach_sector_etfs(frames, _fetch)
+    missing = sorted(set(SECTOR_ETF.values()) - set(loaded) - set(frames))
+    if missing:
+        logger.warning("Sector ETF prices missing for %s", ", ".join(missing))
+    else:
+        logger.info("Sector ETF prices loaded for %s", ", ".join(loaded))
+    return loaded
 
 
 def run() -> dict:
@@ -98,6 +125,7 @@ def run() -> dict:
         if rows:
             frames[symbol] = pd.DataFrame(rows)
 
+    _load_sector_etfs(frames)
     sectors = {symbol: row.get("sector") or "" for symbol, row in meta.items() if symbol in frames}
     book = replay_book(frames, sectors)
     if book is None:
