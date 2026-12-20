@@ -8,6 +8,7 @@ import { chartModuleHref, getModule, modules, type ModuleId } from "@/components
 import { ScreenerSource } from "@/components/charting-engine/ScreenerSource";
 import { ResearchSource } from "@/components/charting-engine/ResearchSource";
 import { OrbSource } from "@/components/charting-engine/OrbSource";
+import { LeaderSource } from "@/components/charting-engine/LeaderSource";
 import { LoopSource } from "@/components/charting-engine/LoopSource";
 
 function Source({ id }: { id: ModuleId }) {
@@ -15,6 +16,8 @@ function Source({ id }: { id: ModuleId }) {
     case "screener-tos":
     case "screener-tc2000":
       return <ScreenerSource isTos={id === "screener-tos"} />;
+    case "leader-scan":
+      return <LeaderSource />;
     case "analysis":
     case "bias":
       return <ResearchSource moduleId={id} />;

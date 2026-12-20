@@ -113,7 +113,7 @@ Optional: `LSE_DATA_API_URL` (defaults to `https://data-api.londonstrategicedge.
 Without these secrets the nightly pipeline will fail immediately with a clear error.
 
 Runs nightly via `.github/workflows/nightly-pipeline.yml`:
-universe → prices → fundamentals → financial reports → watchlist screener → F-Score → factor scores → portfolio loop → skew map → opening range → stock analysis → Quantropy → daily bias → TEMA/Carver cash → beta rotation → earnings → news
+universe → prices → fundamentals → financial reports → watchlist screener → F-Score → factor scores → portfolio loop → skew map → opening range → stock analysis → leader book → Quantropy → daily bias → TEMA/Carver cash → beta rotation → earnings → news
 
 ## 200 EMA watchlist
 
@@ -198,6 +198,20 @@ python -m pipeline.compute.stock_analysis
 ```
 
 Surfaced at `/analysis` and `GET /api/analysis`. Heuristic signals — not investment advice.
+
+## Leader book (paper)
+
+Ten-session market scan. It does not change the six-signal vote or the 55-day Donchian sleeve.
+
+- Stock and its sector ETF are each above a rising 10-day average
+- The stock is no more than 8% above that average
+- Rank by 20-day return, hold the top five from the next open for ten sessions
+
+```bash
+python -m pipeline.compute.leader_scan
+```
+
+Surfaced in the charting engine under Market scan → Leaders, and `GET /api/leader-scan`. Requires migration `040_leader_scan.sql`. Paper only. Marks are gross. Not investment advice.
 
 ## Quantropy (risk + allocation)
 
