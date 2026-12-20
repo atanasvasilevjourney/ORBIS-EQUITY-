@@ -1,5 +1,6 @@
 export const modules = [
   { id: "screener-tc2000", group: "Market scan", label: "Watchlist", shortLabel: "Watchlist", icon: "M4 5h16M4 12h16M4 19h16" },
+  { id: "leader-scan", group: "Market scan", label: "Leaders", shortLabel: "Leaders", icon: "M4 16l4-5 4 3 8-8" },
   { id: "screener-tos", group: "Market scan", label: "Trade", shortLabel: "Trade", icon: "M6 3v5m0 8v5M3 8h6v8H3zM17 2v3m0 10v4m-3-14h6v10h-6z" },
   { id: "analysis", group: "Research", label: "Stock analysis", shortLabel: "Analysis", icon: "M4 20V10m6 10V4m6 16v-8m5 8H2" },
   { id: "bias", group: "Research", label: "Daily bias", shortLabel: "Bias", icon: "M3 17l6-7 4 4 8-9m-6 0h6v6" },

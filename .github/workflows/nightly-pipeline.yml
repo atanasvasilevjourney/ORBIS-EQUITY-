@@ -363,6 +363,14 @@ jobs:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
 
+      - name: Run ten-session leader book
+        id: leader-scan
+        continue-on-error: true
+        run: python -m pipeline.compute.leader_scan
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+
       - name: Run Quantropy risk + Markowitz allocation
         id: quantropy
         continue-on-error: true

@@ -204,7 +204,7 @@ export function Workspace<R extends EngineRow>({
                     rawDaily={id === "bias" || id === "analysis"}
                     referencePrice={id === "loop-orders" ? undefined : selected.referencePrice ?? selected.quote?.price}
                     sessionDate={
-                      id === "orb" || id === "bias" || id === "analysis"
+                      id === "orb" || id === "bias" || id === "analysis" || id === "leader-scan"
                         ? selected.sessionDate
                         : undefined
                     }
