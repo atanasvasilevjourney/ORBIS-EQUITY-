@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { bollingerSeries, rsiSeries } from "@/lib/chartStudies";
+import {
+  bollingerSeries,
+  defaultStudyPrefs,
+  isPriceAction,
+  priceActionPrefs,
+  rsiSeries,
+  togglePriceAction,
+} from "@/lib/chartStudies";
 
 describe("chart studies", () => {
   it("computes RSI after the warmup window", () => {
@@ -15,7 +22,19 @@ describe("chart studies", () => {
     const closes = Array.from({ length: 25 }, (_, i) => 50 + i);
     const bands = bollingerSeries(closes, 20, 2);
     expect(bands.mid[18]).toBeNull();
-    expect(bands.upper[19]).toBeGreaterThan(bands.mid[19]!);
-    expect(bands.lower[19]).toBeLessThan(bands.mid[19]!);
+    expect(bands.upper[19]!).toBeGreaterThan(bands.mid[19]!);
+    expect(bands.lower[19]!).toBeLessThan(bands.mid[19]!);
+  });
+
+  it("price-action mode turns every indicator off and restores the default set", () => {
+    const stripped = togglePriceAction(defaultStudyPrefs(true), true);
+    expect(isPriceAction(stripped)).toBe(true);
+    expect(stripped).toEqual(priceActionPrefs());
+    const restored = togglePriceAction(stripped, true);
+    expect(restored.volume).toBe(true);
+    expect(restored.sma).toBe(true);
+    expect(restored.ema).toBe(true);
+    expect(restored.atr).toBe(true);
+    expect(isPriceAction(restored)).toBe(false);
   });
 });

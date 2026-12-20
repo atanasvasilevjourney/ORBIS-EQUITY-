@@ -1,20 +1,30 @@
-export type ChartStudyPrefs = {
-  volume: boolean;
-  rsi: boolean;
-  bollinger: boolean;
-  atr: boolean;
-  macd: boolean;
-  pivots: boolean;
-  sr: boolean;
-};
+export const STUDY_INDICATOR_KEYS = [
+  "volume",
+  "rsi",
+  "bollinger",
+  "sma",
+  "ema",
+  "vwap",
+  "atr",
+  "macd",
+  "pivots",
+  "sr",
+] as const;
+
+export type StudyIndicatorKey = (typeof STUDY_INDICATOR_KEYS)[number];
+export type ChartStudyPrefs = Record<StudyIndicatorKey, boolean>;
 
 export const STUDY_PREFS_KEY = "iskrel:chart-studies";
+export const LAST_STUDIES_KEY = "iskrel:chart-studies-last";
 
 export function defaultStudyPrefs(research: boolean): ChartStudyPrefs {
   return {
     volume: true,
     rsi: false,
     bollinger: false,
+    sma: true,
+    ema: true,
+    vwap: true,
     atr: research,
     macd: research,
     pivots: true,
@@ -22,33 +32,83 @@ export function defaultStudyPrefs(research: boolean): ChartStudyPrefs {
   };
 }
 
-export function loadStudyPrefs(research: boolean): ChartStudyPrefs {
-  const fallback = defaultStudyPrefs(research);
+export function priceActionPrefs(): ChartStudyPrefs {
+  return {
+    volume: false,
+    rsi: false,
+    bollinger: false,
+    sma: false,
+    ema: false,
+    vwap: false,
+    atr: false,
+    macd: false,
+    pivots: false,
+    sr: false,
+  };
+}
+
+export function anyIndicatorOn(prefs: ChartStudyPrefs): boolean {
+  return STUDY_INDICATOR_KEYS.some((key) => prefs[key]);
+}
+
+export function isPriceAction(prefs: ChartStudyPrefs): boolean {
+  return !anyIndicatorOn(prefs);
+}
+
+function mergeStudyPrefs(raw: Partial<ChartStudyPrefs> | null | undefined, fallback: ChartStudyPrefs): ChartStudyPrefs {
+  return {
+    volume: raw?.volume ?? fallback.volume,
+    rsi: raw?.rsi ?? fallback.rsi,
+    bollinger: raw?.bollinger ?? fallback.bollinger,
+    sma: raw?.sma ?? fallback.sma,
+    ema: raw?.ema ?? fallback.ema,
+    vwap: raw?.vwap ?? fallback.vwap,
+    atr: raw?.atr ?? fallback.atr,
+    macd: raw?.macd ?? fallback.macd,
+    pivots: raw?.pivots ?? fallback.pivots,
+    sr: raw?.sr ?? fallback.sr,
+  };
+}
+
+function readPrefs(key: string, fallback: ChartStudyPrefs): ChartStudyPrefs {
   if (typeof window === "undefined") return fallback;
   try {
-    const raw = localStorage.getItem(STUDY_PREFS_KEY);
+    const raw = localStorage.getItem(key);
     if (!raw) return fallback;
-    const parsed = JSON.parse(raw) as Partial<ChartStudyPrefs>;
-    return {
-      volume: parsed.volume ?? fallback.volume,
-      rsi: parsed.rsi ?? fallback.rsi,
-      bollinger: parsed.bollinger ?? fallback.bollinger,
-      atr: parsed.atr ?? fallback.atr,
-      macd: parsed.macd ?? fallback.macd,
-      pivots: parsed.pivots ?? fallback.pivots,
-      sr: parsed.sr ?? fallback.sr,
-    };
+    return mergeStudyPrefs(JSON.parse(raw) as Partial<ChartStudyPrefs>, fallback);
   } catch {
     return fallback;
   }
 }
 
-export function saveStudyPrefs(prefs: ChartStudyPrefs) {
+export function loadStudyPrefs(research: boolean): ChartStudyPrefs {
+  return readPrefs(STUDY_PREFS_KEY, defaultStudyPrefs(research));
+}
+
+export function loadLastStudyPrefs(research: boolean): ChartStudyPrefs {
+  return readPrefs(LAST_STUDIES_KEY, defaultStudyPrefs(research));
+}
+
+function persist(key: string, prefs: ChartStudyPrefs) {
   try {
-    localStorage.setItem(STUDY_PREFS_KEY, JSON.stringify(prefs));
+    localStorage.setItem(key, JSON.stringify(prefs));
   } catch {
     /* storage is optional */
   }
+}
+
+export function saveStudyPrefs(prefs: ChartStudyPrefs) {
+  persist(STUDY_PREFS_KEY, prefs);
+  if (anyIndicatorOn(prefs)) persist(LAST_STUDIES_KEY, prefs);
+}
+
+/** Strip every study for candles + drawings, or restore the last indicator set. */
+export function togglePriceAction(prefs: ChartStudyPrefs, research: boolean): ChartStudyPrefs {
+  if (anyIndicatorOn(prefs)) {
+    persist(LAST_STUDIES_KEY, prefs);
+    return priceActionPrefs();
+  }
+  return loadLastStudyPrefs(research);
 }
 
 export type PriceMark = { id: string; price: number };

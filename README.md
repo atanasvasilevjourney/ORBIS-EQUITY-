@@ -257,7 +257,7 @@ A **confirmed breakout** is a close through the trendline **and** volume ≥ 1.5
 - **UI:** `/triangle` — list + **TradingChart** trendlines, measured target, and invalidation
 - **API:** `GET /api/triangle` (falls back to live Yahoo scan when DB empty)
 
-Daily charts also plot **floor pivots** (PP/R1/S1) and **swing S/R** from the study bar. Those are the same family of levels as Daily Bias.
+Daily charts also plot **floor pivots** (PP/R1/S1) and **swing S/R** from the study bar. Those are the same family of levels as Daily Bias. **PA** hides every indicator so you can read price and draw **MARK** lines; click **PA** again or any study chip to bring indicators back.
 
 Research only — not investment advice.
 

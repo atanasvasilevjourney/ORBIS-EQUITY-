@@ -21,8 +21,10 @@ import {
   loadStudyPrefs,
   saveMarks,
   saveStudyPrefs,
+  togglePriceAction,
   type ChartStudyPrefs,
   type PriceMark,
+  type StudyIndicatorKey,
 } from "@/lib/chartStudies";
 import { mergeChartLevels, structureLevelsFromCandles } from "@/lib/chartLevels";
 import { isEodStale, lastExpectedEodDate } from "@/lib/freshness";
@@ -126,9 +128,16 @@ export function ChartPane({
     setMarks(symbol ? loadMarks(symbol) : []);
   }, [symbol, interval]);
 
-  const toggleStudy = (key: keyof ChartStudyPrefs) => {
+  const toggleStudy = (key: StudyIndicatorKey) => {
     setPrefs((current) => {
       const next = { ...current, [key]: !current[key] };
+      saveStudyPrefs(next);
+      return next;
+    });
+  };
+  const setPriceAction = () => {
+    setPrefs((current) => {
+      const next = togglePriceAction(current, showVolatilityStudy);
       saveStudyPrefs(next);
       return next;
     });
@@ -237,6 +246,7 @@ export function ChartPane({
           markTool={markTool}
           markCount={marks.length}
           onToggle={toggleStudy}
+          onPriceAction={setPriceAction}
           onMarkTool={() => setMarkTool((on) => !on)}
           onClearMarks={clearMarks}
         />
@@ -271,10 +281,10 @@ export function ChartPane({
             >
               <TradingChart
                 candles={chart?.candles ?? []}
-                sma={chart?.interval === "1d" ? chart?.sma20 : undefined}
-                swing={chart?.interval === "1d" ? chart?.swing : undefined}
-                vwapSession={chart?.interval === "5m" ? chart?.vwapSession : undefined}
-                vwapAnchored={chart?.interval === "5m" ? chart?.vwapAnchored : undefined}
+                sma={daily && prefs.sma ? chart?.sma20 : undefined}
+                swing={daily && prefs.ema ? chart?.swing : undefined}
+                vwapSession={!daily && prefs.vwap ? chart?.vwapSession : undefined}
+                vwapAnchored={!daily && prefs.vwap ? chart?.vwapAnchored : undefined}
                 volatility={volPanel ? chart.volatility : undefined}
                 studies={activeStudies}
                 marks={marks}

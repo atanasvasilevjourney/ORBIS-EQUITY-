@@ -139,6 +139,41 @@ test("daily chart overlays floor pivots and unique swing S/R", async ({ page }) 
   await expect(page.getByRole("button", { name: "PIVOT", exact: true })).toHaveAttribute("aria-pressed", "true");
 });
 
+test("price-action view hides indicators and keeps the mark tool", async ({ page }) => {
+  const candles = Array.from({ length: 40 }, (_, i) => {
+    const d = new Date("2024-01-02T12:00:00Z");
+    d.setUTCDate(d.getUTCDate() + i);
+    return {
+      time: d.toISOString().slice(0, 10),
+      open: 100,
+      high: 105,
+      low: 95,
+      close: 100,
+      volume: 1_000_000,
+    };
+  });
+  await desks(page);
+  await page.route("**/api/chart/**", (route) =>
+    route.fulfill({
+      json: { ticker: "MSFT", interval: "1d", source: "prices_daily", basis: "raw", candles },
+    })
+  );
+  await page.goto("/chart?module=analysis");
+  await expect(page.getByRole("button", { name: "PA", exact: true })).toHaveAttribute("aria-pressed", "false");
+  await page.getByRole("button", { name: "PA", exact: true }).click();
+  await expect(page.getByRole("button", { name: "PA", exact: true })).toHaveAttribute("aria-pressed", "true");
+  for (const name of ["VOL", "SMA", "EMA", "PIVOT", "S/R"]) {
+    await expect(page.getByRole("button", { name, exact: true })).toHaveAttribute("aria-pressed", "false");
+  }
+  await page.getByRole("button", { name: "MARK", exact: true }).click();
+  await expect(page.getByRole("button", { name: "MARK", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await page.screenshot({ path: "/opt/cursor/artifacts/chart-price-action.png", fullPage: true });
+  await page.getByRole("button", { name: "PA", exact: true }).click();
+  await expect(page.getByRole("button", { name: "PA", exact: true })).toHaveAttribute("aria-pressed", "false");
+  await expect(page.getByRole("button", { name: "VOL", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("button", { name: "PIVOT", exact: true })).toHaveAttribute("aria-pressed", "true");
+});
+
 test("triangle desk lists volume confirmation, measured target, and symmetrical filter", async ({ page }) => {
   await desks(page);
   await page.route("**/api/triangle**", (route) =>
@@ -177,7 +212,7 @@ test("triangle desk lists volume confirmation, measured target, and symmetrical 
   );
   await page.goto("/triangle");
   await expect(page.getByRole("heading", { name: "TRIANGLE BREAKOUT" })).toBeVisible();
-  await expect(page.getByText(/volume ≥ 1\.5/)).toBeVisible();
+  await expect(page.getByText(/A breakout is a close through the trendline with volume/)).toBeVisible();
   await expect(page.getByRole("button", { name: "SYMMETRICAL" })).toBeVisible();
   await expect(page.getByText("VOL OK", { exact: false })).toBeVisible();
   await expect(page.getByText(/tgt 420/)).toBeVisible();
