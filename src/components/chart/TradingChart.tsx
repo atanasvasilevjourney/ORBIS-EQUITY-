@@ -203,9 +203,11 @@ export function TradingChart({
       priceLinesRef.current = [];
 
       const colors = palette();
+      const sized = fill
+        ? { autoSize: true as const }
+        : { width: el.clientWidth, height: el.clientHeight || height };
       const chart = createChart(el, {
-        width: el.clientWidth,
-        height,
+        ...sized,
         ...chartInteractionOptions,
         layout: {
           background: { type: ColorType.Solid, color: colors.bg },
@@ -241,15 +243,17 @@ export function TradingChart({
       setChartReady((n) => n + 1);
 
       const resize = () => {
-        if (!chartRef.current || !wrap.current) return;
+        if (fill || !chartRef.current || !wrap.current) return;
         const w = wrap.current.clientWidth;
         const h = wrap.current.clientHeight || height;
         if (w >= 8 && h >= 8) chartRef.current.resize(w, h);
       };
 
-      ro = new ResizeObserver(resize);
-      ro.observe(el);
-      resize();
+      if (!fill) {
+        ro = new ResizeObserver(resize);
+        ro.observe(el);
+        resize();
+      }
     };
 
     void mount();
@@ -264,7 +268,7 @@ export function TradingChart({
       overlayRefs.current = {};
       priceLinesRef.current = [];
     };
-  }, [candles.length >= 2 ? String(candles[0].time) : "", candles.at(-1)?.time]);
+  }, [candles.length >= 2 ? String(candles[0].time) : "", candles.at(-1)?.time, fill]);
 
   useEffect(() => {
     const chart = chartRef.current;
@@ -506,13 +510,14 @@ export function TradingChart({
   }, [theme]);
 
   useEffect(() => {
+    if (fill) return;
     const chart = chartRef.current;
     const el = wrap.current;
     if (!chart || !el) return;
     const w = el.clientWidth;
     const h = el.clientHeight || height;
     if (w >= 8 && h >= 8) chart.resize(w, h);
-  }, [height]);
+  }, [fill, height]);
 
   useEffect(() => {
     const chart = chartRef.current;

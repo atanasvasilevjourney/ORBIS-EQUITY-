@@ -17,6 +17,18 @@ body {
   background: var(--surface);
 }
 
+/* Charting Engine: the tape uses leftover viewport under nav / honesty bar. */
+@media (min-width: 1024px) {
+  body:has(.chart-terminal) main {
+    padding-bottom: 0;
+  }
+
+  .chart-terminal {
+    height: calc(100dvh - 6.75rem);
+    max-height: calc(100dvh - 6.75rem);
+  }
+}
+
 .font-terminal {
   font-family: "JetBrains Mono", "Fira Code", ui-monospace, monospace;
 }

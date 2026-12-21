@@ -16,6 +16,8 @@ type Props = {
   toolbarExtra?: React.ReactNode;
   /** Height of the split workspace (list + chart scroll inside). */
   workspaceMinHeight?: number;
+  /** Stretch to the parent instead of a dvh clamp (charting engine terminal). */
+  fillParent?: boolean;
   /** thinkorswim-style layout button labels */
   variant?: "default" | "tos";
 };
@@ -58,6 +60,7 @@ export function DeskSplitLayout({
   compact = false,
   toolbarExtra,
   workspaceMinHeight = 560,
+  fillParent = false,
   variant = "default",
 }: Props) {
   const splitLabel = variant === "tos" ? "FLEX" : "SPLIT";
@@ -116,7 +119,7 @@ export function DeskSplitLayout({
         {toolbar}
         <div
           className={`flex min-h-0 flex-1 flex-col ${
-            mobileImmersive ? "p-1 pb-[max(0.25rem,env(safe-area-inset-bottom))]" : "p-2"
+            mobileImmersive ? "p-1 pb-[max(0.25rem,env(safe-area-inset-bottom))]" : "p-0"
           }`}
         >
           <div className="flex min-h-0 flex-1 flex-col">{chart}</div>
@@ -145,8 +148,14 @@ export function DeskSplitLayout({
 
   return (
     <div
-      className="rounded-xl overflow-hidden border border-[var(--border)] bg-[var(--card-bg)] flex flex-col min-h-0"
-      style={{ height: `clamp(${workspaceMinHeight}px, calc(100dvh - 12rem), calc(100dvh - 8.5rem))` }}
+      className={`rounded-xl overflow-hidden border border-[var(--border)] bg-[var(--card-bg)] flex flex-col min-h-0 ${
+        fillParent ? "h-full min-h-0 flex-1" : ""
+      }`}
+      style={
+        fillParent
+          ? undefined
+          : { height: `clamp(${workspaceMinHeight}px, calc(100dvh - 12rem), calc(100dvh - 8.5rem))` }
+      }
     >
       {toolbar}
       <div

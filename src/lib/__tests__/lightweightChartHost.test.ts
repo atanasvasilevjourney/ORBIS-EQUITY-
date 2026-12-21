@@ -41,7 +41,7 @@ describe("applyStudyPanes", () => {
 
     applyStudyPanes(chart as never, { volume: true, rsi: false, atr: true, macd: true });
     expect(chart.addPane).toHaveBeenCalledTimes(4);
-    expect(panes[0].setStretchFactor).toHaveBeenCalledWith(64);
+    expect(panes[0].setStretchFactor).toHaveBeenCalledWith(72);
     expect(panes[1].setVisible).toHaveBeenCalledWith(true);
     expect(panes[2].setVisible).toHaveBeenCalledWith(false);
     expect(panes[3].setVisible).toHaveBeenCalledWith(true);

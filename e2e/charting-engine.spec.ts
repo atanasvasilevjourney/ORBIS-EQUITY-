@@ -109,6 +109,13 @@ test("CHARTS layout fills the browser viewport at desktop resolution", async ({ 
   await page.goto("/chart?module=analysis");
   await expect(page.getByText(/selected MSFT/)).toBeVisible();
   const layoutBar = page.locator("div").filter({ hasText: "LAYOUT" }).first();
+  const splitChart = page.locator(".tv-lightweight-charts").first();
+  await expect(splitChart).toBeVisible({ timeout: 15_000 });
+  const splitBox = await splitChart.boundingBox();
+  expect(splitBox).not.toBeNull();
+  expect(splitBox!.height).toBeGreaterThan(360);
+  expect(900 - (splitBox!.y + splitBox!.height)).toBeLessThan(280);
+
   await layoutBar.getByRole("button", { name: "CHART", exact: true }).click();
   await expect(page.getByText("Esc · SPLIT to restore")).toBeVisible();
   const chart = page.locator(".tv-lightweight-charts").first();
@@ -116,7 +123,8 @@ test("CHARTS layout fills the browser viewport at desktop resolution", async ({ 
   const box = await chart.boundingBox();
   expect(box).not.toBeNull();
   expect(box!.y).toBeLessThan(220);
-  expect(box!.height).toBeGreaterThan(560);
+  expect(box!.height).toBeGreaterThan(600);
+  expect(box!.width).toBeGreaterThan(1200);
   if (process.env.WALKTHROUGH_SHOT) {
     await page.screenshot({ path: process.env.WALKTHROUGH_SHOT, fullPage: false });
   }

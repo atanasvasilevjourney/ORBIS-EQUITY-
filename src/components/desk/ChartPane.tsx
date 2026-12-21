@@ -242,7 +242,7 @@ export function ChartPane({
         </div>
       )}
       {chart && last && (
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-[11px] font-terminal text-[var(--text-secondary)]">
+        <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1 text-[11px] font-terminal text-[var(--text-secondary)]">
           <span>{chart.interval === "1d" ? (chart.basis === "raw" ? "Raw daily" : "Adjusted daily") : "5m · UTC axis"} · {chart.source} · {date}
             {typeof last.time === "number" && ` ${new Date(last.time * 1000).toISOString().slice(11, 16)} UTC`}
           </span>
