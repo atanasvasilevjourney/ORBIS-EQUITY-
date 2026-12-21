@@ -18,7 +18,7 @@ Render Cron (pipeline) ─────→ Supabase
 | [Render](https://render.com) | Run weekday data jobs |
 | GitHub repo connected to both | This repository |
 
-Apply migrations in Supabase SQL editor (or CLI) if the project is empty: run **all** files in `supabase/migrations/` in filename order through the latest (`035_…` as of this repo). Do not stop at `005` — cloud desk modules need `006`+.
+Apply migrations in Supabase SQL editor (or CLI) if the project is empty: run **all** files in `supabase/migrations/` in filename order through the latest (`040_…` as of this repo). Do not stop at `005` — cloud desk modules need `006`+.
 
 **Sunday research (required for GitHub Actions):** apply at least:
 
@@ -34,6 +34,8 @@ After deploying migration `028_trading_journal.sql`, backfill closed LOOP trades
 After deploying migration `039_paper_cash_harness.sql`, the nightly `perps_desk` job records CASH paper orders and journal rows automatically. To rebuild the investor journal from orders only:
 
 `python -m pipeline.compute.sync_cash_journal`
+
+After deploying migration `040_paper_class_ledger.sql`, the **Safe** class rotation profile (`GET /api/class` / `profiles.conservative`) persists its paper state in Supabase instead of ephemeral serverless disk. Until `040` is applied, Vercel falls back to `data/class-book-ledger.json` when present (local/dev only).
 
 If Supabase emailed `rls_disabled_in_public`, run `supabase/migrations/021_rls_lockdown.sql` in the SQL editor immediately. A git deploy does not enable RLS.
 
