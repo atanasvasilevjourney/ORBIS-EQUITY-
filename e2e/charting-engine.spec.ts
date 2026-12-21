@@ -103,6 +103,27 @@ test("analysis chart shows ATR% volatility pane with SMA and MACD", async ({ pag
   await expect(page.locator(".tv-lightweight-charts")).toHaveCount(1);
 });
 
+test("CHARTS layout fills the browser viewport at desktop resolution", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await desks(page);
+  await page.goto("/chart?module=analysis");
+  await expect(page.getByText(/selected MSFT/)).toBeVisible();
+  const layoutBar = page.locator("div").filter({ hasText: "LAYOUT" }).first();
+  await layoutBar.getByRole("button", { name: "CHART", exact: true }).click();
+  await expect(page.getByText("Esc · SPLIT to restore")).toBeVisible();
+  const chart = page.locator(".tv-lightweight-charts").first();
+  await expect(chart).toBeVisible({ timeout: 15_000 });
+  const box = await chart.boundingBox();
+  expect(box).not.toBeNull();
+  expect(box!.y).toBeLessThan(220);
+  expect(box!.height).toBeGreaterThan(560);
+  if (process.env.WALKTHROUGH_SHOT) {
+    await page.screenshot({ path: process.env.WALKTHROUGH_SHOT, fullPage: false });
+  }
+  await page.keyboard.press("Escape");
+  await expect(page.getByText("Esc · SPLIT to restore")).toHaveCount(0);
+});
+
 test("daily chart overlays floor pivots and unique swing S/R", async ({ page }) => {
   const candles = Array.from({ length: 40 }, (_, i) => {
     const d = new Date("2024-01-02T12:00:00Z");

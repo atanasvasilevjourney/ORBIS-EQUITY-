@@ -66,6 +66,8 @@ type Props = {
   /** Pattern geometry (triangle legs, channels) drawn as line series. */
   segments?: ChartSegment[];
   height?: number;
+  /** Size from the parent instead of locking a minHeight. */
+  fill?: boolean;
   /** Daily ATR% + MACD study (rendered in dedicated panes under price). */
   volatility?: VolatilityStudy | null;
   /** Which indicator panes and overlays to show. */
@@ -141,6 +143,7 @@ export function TradingChart({
   levels,
   segments,
   height = 420,
+  fill = false,
   volatility,
   studies,
   marks = [],
@@ -654,7 +657,10 @@ export function TradingChart({
   const hiddenLegendCount = legendEntries.length - visibleLegend.length;
 
   return (
-    <div className="relative h-full min-h-0 w-full min-w-0 overflow-hidden" style={{ minHeight: height }}>
+    <div
+      className="relative h-full min-h-0 w-full min-w-0 overflow-hidden"
+      style={fill ? { minHeight: 0 } : { minHeight: height }}
+    >
       <div ref={wrap} className="absolute inset-0 min-h-0 min-w-0" style={{ height: "100%" }} />
       {visibleLegend.length > 0 && (
         <ul

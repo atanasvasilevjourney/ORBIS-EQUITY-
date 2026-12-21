@@ -51,11 +51,11 @@ export const studyPaneIndex = {
 } as const;
 
 const studyPaneStretch = {
-  price: 46,
-  volume: 14,
-  rsi: 16,
-  atr: 14,
-  macd: 18,
+  price: 64,
+  volume: 12,
+  rsi: 14,
+  atr: 11,
+  macd: 13,
 } as const;
 
 export type StudyPaneVisibility = {

@@ -188,8 +188,8 @@ export function Workspace<R extends EngineRow>({
             list={table?.(selected.id, select, mode === "list" && !compact) ??
               <SymbolList rows={rows} selected={selected.id} select={select} />}
             chart={
-              <div className="flex flex-col h-full min-h-0">
-                <div className="flex-1 min-h-0">
+              <div className="flex h-full min-h-0 flex-1 flex-col">
+                <div className="flex min-h-0 flex-1 flex-col">
                   <ChartPane
                     key={mode === "chart" && compact ? "immersive" : "embedded"}
                     symbol={selected.symbol} companyName={selected.companyName} fill
