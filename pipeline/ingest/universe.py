@@ -19,6 +19,7 @@ from supabase import create_client, Client
 
 from pipeline.config.settings import LSEConfig, SupabaseConfig, UNIVERSE_TIERS
 from pipeline.clients.lse_api import LSEClient
+from pipeline.ingest.trader_listed import PROTECTED_UNIVERSE_TIERS
 
 load_dotenv()
 
@@ -144,14 +145,27 @@ def main() -> None:
     # 2. Scrape S&P index constituents for US tier classification
     sp_indices = _build_sp_indices()
 
-    # 3. Classify each stock
+    # 3. Classify each stock (skip symbols owned by index / exchange listing syncs)
+    sb = _get_supabase_client()
+    existing_tiers: dict[str, str] = {}
+    try:
+        prior = sb.table("universe_members").select("symbol,tier").execute().data or []
+        existing_tiers = {str(r["symbol"]): str(r.get("tier") or "") for r in prior if r.get("symbol")}
+    except Exception:
+        logger.warning("Could not load existing tiers — LSE upsert may touch protected names", exc_info=True)
+
     now = datetime.now(timezone.utc).isoformat()
     rows: list[dict] = []
     tier_counts: dict[str, int] = {}
+    skipped_protected = 0
 
     for stock in stocks:
         symbol = stock.get("symbol")
         if not symbol:
+            continue
+
+        if existing_tiers.get(symbol) in PROTECTED_UNIVERSE_TIERS:
+            skipped_protected += 1
             continue
 
         tier = classify_stock(stock, sp_indices)
@@ -176,10 +190,13 @@ def main() -> None:
             "updated_at": now,
         })
 
-    logger.info("Tier distribution: %s", tier_counts)
+    logger.info(
+        "Tier distribution: %s (skipped %d protected index/listing symbols)",
+        tier_counts,
+        skipped_protected,
+    )
 
     # 4. Upsert into Supabase universe_members table
-    sb = _get_supabase_client()
     batch_size = 500
     upserted = 0
 
@@ -206,8 +223,13 @@ def main() -> None:
     # Deactivate symbols no longer in screener
     current_symbols = {r["symbol"] for r in rows}
     try:
-        all_members = sb.table("universe_members").select("symbol").execute()
-        stale = [r["symbol"] for r in (all_members.data or []) if r["symbol"] not in current_symbols]
+        all_members = sb.table("universe_members").select("symbol,tier").execute()
+        stale = [
+            r["symbol"]
+            for r in (all_members.data or [])
+            if r["symbol"] not in current_symbols
+            and r.get("tier") not in PROTECTED_UNIVERSE_TIERS
+        ]
         if stale:
             for i in range(0, len(stale), batch_size):
                 batch_syms = stale[i : i + batch_size]

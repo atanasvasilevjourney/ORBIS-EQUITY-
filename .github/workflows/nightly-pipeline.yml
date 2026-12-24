@@ -102,6 +102,12 @@ jobs:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
 
+      - name: NYSE Trader listed symbols (NYSE ALL desk)
+        run: python -m pipeline.ingest.nyse_listed
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+
       - name: Run universe sync (LSE catalog tiers)
         run: python -m pipeline.ingest.universe
         env:
