@@ -70,6 +70,8 @@ describe("buildScreenerRow", () => {
     );
     expect(withZ.dayPct).toBeNull();
     expect(withZ.zMom).toBe(2.5);
+    expect(withZ.relVolume).toBe(1.2);
+    expect(withZ.fEwmac).toBeNull();
 
     expect(row).toMatchObject({
       hasTrendRadar: false,

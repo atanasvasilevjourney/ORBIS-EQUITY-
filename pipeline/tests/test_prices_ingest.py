@@ -57,6 +57,7 @@ def _bar(symbol: str) -> dict:
 
 
 def test_yfinance_names_missing_rows_fall_back_to_cash_eod(monkeypatch):
+    monkeypatch.setenv("PRICE_INGEST_REPAIR_LIMIT", "0")
     members = [
         {"symbol": "AAA", "data_source": "yfinance", "country": "US"},
         {"symbol": "BBB", "data_source": "yfinance", "country": "US"},
@@ -85,6 +86,7 @@ def test_yfinance_names_missing_rows_fall_back_to_cash_eod(monkeypatch):
 
 
 def test_fallback_is_capped(monkeypatch):
+    monkeypatch.setenv("PRICE_INGEST_REPAIR_LIMIT", "0")
     members = [
         {"symbol": f"S{i}", "data_source": "yfinance", "country": "US"}
         for i in range(5)
@@ -108,6 +110,7 @@ def test_fallback_is_capped(monkeypatch):
 
 
 def test_failed_upsert_batch_marks_run_partial(monkeypatch):
+    monkeypatch.setenv("PRICE_INGEST_REPAIR_LIMIT", "0")
     monkeypatch.setattr(
         prices,
         "_fetch_universe",

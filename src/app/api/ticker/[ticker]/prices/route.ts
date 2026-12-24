@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { scaleOhlc } from "@/lib/adjustOhlc";
 import { createServerClient } from "@/lib/supabase/server";
 import { fetchYahooDaily } from "@/lib/yahooDaily";
+import { resolveTickerAlias } from "@/lib/tickerAlias";
 
 export const revalidate = 900;
 
@@ -9,7 +10,7 @@ export async function GET(
   req: NextRequest,
   { params }: { params: { ticker: string } }
 ) {
-  const ticker = params.ticker?.toUpperCase();
+  const ticker = resolveTickerAlias(params.ticker ?? "");
   if (!ticker || !/^[A-Z0-9.\-]{1,20}$/.test(ticker)) {
     return NextResponse.json({ error: "Invalid ticker" }, { status: 400 });
   }

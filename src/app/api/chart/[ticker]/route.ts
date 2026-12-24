@@ -7,6 +7,7 @@ import { rateLimitAllowed } from "@/lib/rateLimit";
 import { vwapOverlaysForIntraday } from "@/lib/vwap";
 import { cachedYahooJson } from "@/lib/yahooCache";
 import { fetchYahooDaily } from "@/lib/yahooDaily";
+import { resolveTickerAlias } from "@/lib/tickerAlias";
 
 export const revalidate = 300;
 
@@ -74,7 +75,7 @@ export async function GET(
   req: NextRequest,
   { params }: { params: { ticker: string } }
 ) {
-  const ticker = (params.ticker || "").toUpperCase();
+  const ticker = resolveTickerAlias(params.ticker || "");
   if (!/^[A-Z0-9.\-]{1,20}$/.test(ticker)) {
     return NextResponse.json({ error: "Invalid ticker" }, { status: 400 });
   }

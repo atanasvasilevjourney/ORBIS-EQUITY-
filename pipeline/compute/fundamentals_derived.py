@@ -467,13 +467,81 @@ def run_derived(sb) -> dict[str, int]:
     return {"symbols": len(sector_map), "updated": len(updates)}
 
 
+def sync_ttm_ratios(sb, *, limit: int = 40) -> int:
+    """Refresh net_income from Yahoo quarterly TTM when the LSE snapshot is annual-only."""
+    import os
+
+    from pipeline.clients.yahoo_ttm import ttm_net_income_from_quarterly
+    from pipeline.utils.trading_session import last_expected_eod_date
+
+    cap = int(os.environ.get("TTM_SYNC_LIMIT", str(limit)))
+    snaps = fetch_all(
+        sb,
+        "fundamentals_snapshot",
+        "symbol, price, eps, eps_diluted, net_income, ratios_date",
+    )
+    prices = _latest_prices(sb)
+    now = datetime.now(timezone.utc).isoformat()
+    updates: list[dict] = []
+    for row in snaps:
+        if len(updates) >= cap:
+            break
+        sym = row.get("symbol")
+        if not sym:
+            continue
+        ttm, as_of = ttm_net_income_from_quarterly(sym)
+        if ttm is None:
+            continue
+        patch: dict[str, Any] = {
+            "symbol": sym,
+            "net_income": ttm,
+            "ratios_date": as_of or last_expected_eod_date().isoformat(),
+            "source": "yahoo_ttm",
+            "updated_at": now,
+        }
+        px = prices.get(sym) or row.get("price")
+        eps = row.get("eps_diluted") or row.get("eps")
+        prior_ni = row.get("net_income")
+        if (
+            px
+            and eps
+            and prior_ni not in (None, 0)
+            and float(prior_ni) != 0
+            and float(eps) != 0
+        ):
+            try:
+                ttm_eps = float(eps) * (float(ttm) / float(prior_ni))
+                if ttm_eps != 0:
+                    patch["pe_ratio"] = round(float(px) / ttm_eps, 2)
+                    patch["eps"] = round(ttm_eps, 4)
+            except (TypeError, ValueError, ZeroDivisionError):
+                pass
+        updates.append(patch)
+    for i in range(0, len(updates), 100):
+        batch = updates[i : i + 100]
+        sb.table("fundamentals_snapshot").upsert(batch, on_conflict="symbol").execute()
+    logger.info("TTM Yahoo refresh: %d symbols", len(updates))
+    return len(updates)
+
+
 def main() -> None:
     from pipeline.utils.run_recorded import run_recorded
 
     def _run(sb, run) -> None:
         stats = run_derived(sb)
+        from pipeline.compute.tape_snapshot import sync_fundamentals_from_prices
+
+        tape_patched = sync_fundamentals_from_prices(sb)
+        stats["tape_patched"] = tape_patched
+        try:
+            stats["ttm_patched"] = sync_ttm_ratios(sb)
+        except Exception:
+            logger.exception("TTM sync skipped")
+            stats["ttm_patched"] = 0
         run.set_row_counts(**stats)
-        run.set_headline(f"derived {stats['updated']}/{stats['symbols']}")
+        run.set_headline(
+            f"derived {stats['updated']}/{stats['symbols']} · tape {tape_patched} · ttm {stats['ttm_patched']}"
+        )
 
     run_recorded("compute.fundamentals_derived", _run)
 
