@@ -143,6 +143,12 @@ class TestPipelineDAGSmoke:
                 stack.enter_context(
                     patch.object(mod, "fill_missing_from_statements", return_value=0)
                 )
+                stack.enter_context(
+                    patch(
+                        "pipeline.utils.company_names.fetch_all",
+                        return_value=[],
+                    )
+                )
 
             if module_path == "pipeline.ingest.financial_reports":
                 from pipeline.clients.sec_edgar import SecFinancialsBatchResult
