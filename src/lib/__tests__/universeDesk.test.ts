@@ -57,4 +57,15 @@ describe("filterSymbolsForIndexDesk", () => {
     ];
     expect(filterSymbolsForIndexDesk("nasdaq_all", listed)).toContain("NBIS");
   });
+
+  it("includes us_nyse_listed and NYSE exchange names for nyse_all", () => {
+    const listed = [
+      ...members,
+      { symbol: "M", tier: "us_nyse_listed", exchange: "NYSE", country: "US" },
+    ];
+    const syms = filterSymbolsForIndexDesk("nyse_all", listed);
+    expect(syms).toContain("M");
+    expect(syms).toContain("JPM");
+    expect(syms).not.toContain("AAPL");
+  });
 });

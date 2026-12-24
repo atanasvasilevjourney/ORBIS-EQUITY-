@@ -330,6 +330,23 @@ def _run_price_ingest(sb, run) -> None:
         run.mark_partial(f"{failed_batches} price upsert batch(es) failed")
     run.set_headline(f"upserted {upserted}/{len(clean_rows)} price rows")
 
+    repair_limit = int(os.environ.get("PRICE_INGEST_REPAIR_LIMIT", "60"))
+    if repair_limit > 0:
+        from pipeline.utils.price_repair import run_price_repair
+
+        repair_stats = run_price_repair(
+            sb,
+            members,
+            limit=repair_limit,
+            bars=int(os.environ.get("PRICE_INGEST_REPAIR_BARS", "320")),
+            max_internal_gaps=int(os.environ.get("PRICE_REPAIR_MAX_GAPS", "2")),
+            sleep_s=float(os.environ.get("PRICE_REPAIR_SLEEP", "0.08")),
+            max_sec=float(os.environ.get("PRICE_INGEST_REPAIR_MAX_SEC", "240")),
+        )
+        run.set_row_counts(repair=repair_stats)
+        if repair_stats.get("fail"):
+            run.mark_partial(f"{repair_stats['fail']} price repair failure(s)")
+
 
 if __name__ == "__main__":
     main()

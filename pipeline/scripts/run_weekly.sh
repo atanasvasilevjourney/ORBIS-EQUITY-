@@ -10,6 +10,9 @@ python -m pipeline.ingest.us_index_universe
 echo "[weekly] Nasdaq Trader listed symbols (NDAQ ALL desk)"
 python -m pipeline.ingest.nasdaq_listed
 
+echo "[weekly] NYSE Trader listed symbols (NYSE ALL desk)"
+python -m pipeline.ingest.nyse_listed
+
 echo "[weekly] universe sync (LSE catalog tiers)"
 python -m pipeline.ingest.universe
 

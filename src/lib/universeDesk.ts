@@ -1,6 +1,12 @@
 /** Index desk presets + user watchlist (client persistence & labels). */
 
-export type IndexDeskId = "sp500_ndx100" | "sp500" | "ndx100" | "sp500_top100" | "nasdaq_all";
+export type IndexDeskId =
+  | "sp500_ndx100"
+  | "sp500"
+  | "ndx100"
+  | "sp500_top100"
+  | "nasdaq_all"
+  | "nyse_all";
 export type UniverseDeskId = IndexDeskId | "watchlist";
 
 const DESK_KEY = "orbis-universe-desk";
@@ -8,6 +14,7 @@ const LEGACY_MODE_KEY = "orbis-universe-mode";
 
 export const INDEX_DESKS: IndexDeskId[] = [
   "nasdaq_all",
+  "nyse_all",
   "ndx100",
   "sp500",
   "sp500_top100",
@@ -16,6 +23,7 @@ export const INDEX_DESKS: IndexDeskId[] = [
 
 export const DESK_LABELS: Record<UniverseDeskId, string> = {
   nasdaq_all: "Full Nasdaq",
+  nyse_all: "Full NYSE",
   ndx100: "Nasdaq-100",
   sp500: "S&P 500",
   sp500_top100: "S&P top 100",
@@ -25,6 +33,7 @@ export const DESK_LABELS: Record<UniverseDeskId, string> = {
 
 export const DESK_SHORT: Record<UniverseDeskId, string> = {
   nasdaq_all: "NDAQ ALL",
+  nyse_all: "NYSE ALL",
   ndx100: "NDX-100",
   sp500: "S&P 500",
   sp500_top100: "S&P T100",
@@ -115,6 +124,10 @@ export function filterSymbolsForIndexDesk(
 
   const isNasdaqExchange = (ex: string | null) =>
     (ex ?? "").toUpperCase().includes("NASDAQ");
+  const isNyseExchange = (ex: string | null) => {
+    const e = (ex ?? "").toUpperCase();
+    return e.includes("NYSE") || e === "N";
+  };
 
   if (desk === "sp500_ndx100") {
     return active
@@ -153,6 +166,16 @@ export function filterSymbolsForIndexDesk(
           (isNasdaqExchange(m.exchange) ||
             m.tier === "us_nasdaq100" ||
             m.tier === "us_nasdaq_listed")
+      )
+      .map((m) => m.symbol);
+  }
+
+  if (desk === "nyse_all") {
+    return active
+      .filter(
+        (m) =>
+          (m.country ?? "US").toUpperCase() === "US" &&
+          (m.tier === "us_nyse_listed" || isNyseExchange(m.exchange))
       )
       .map((m) => m.symbol);
   }

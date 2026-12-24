@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createServerClient } from "@/lib/supabase/server";
 import { isIgnorableReadError } from "@/lib/supabase/errors";
+import { resolveTickerAlias } from "@/lib/tickerAlias";
 
 export const revalidate = 900; // 15-minute cache — EOD data
 
@@ -9,7 +10,8 @@ export async function GET(
   { params }: { params: { ticker: string } }
 ) {
   const { ticker: rawTicker } = params;
-  const ticker = rawTicker.toUpperCase();
+  const requested = rawTicker.toUpperCase();
+  const ticker = resolveTickerAlias(requested);
   if (!/^[A-Z0-9.\-]{1,20}$/i.test(ticker)) {
     return NextResponse.json({ error: "Invalid ticker format" }, { status: 400 });
   }
@@ -53,6 +55,8 @@ export async function GET(
   };
 
   return NextResponse.json({
+    requestedSymbol: requested,
+    resolvedSymbol: ticker,
     radar: radarRes.data,
     fundamentals: fundRes.data,
     universe,

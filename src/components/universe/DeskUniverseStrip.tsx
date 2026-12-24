@@ -54,6 +54,14 @@ export function DeskUniverseStrip() {
                 · weekly Nasdaq sync
               </span>
             )}
+            {desk === "nyse_all" && (
+              <span
+                className="text-[var(--text-muted)] max-w-md"
+                title="Full NYSE listing from weekly Nasdaq Trader otherlisted.txt sync (us_nyse_listed tier)."
+              >
+                · weekly NYSE sync
+              </span>
+            )}
           </>
         ) : (
           <FilterChip

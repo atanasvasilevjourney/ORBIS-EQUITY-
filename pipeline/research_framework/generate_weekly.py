@@ -140,17 +140,31 @@ def _bars_by_symbol(sb: Client, symbols: set[str]) -> dict[str, tuple[np.ndarray
     return out
 
 
+def _fundamentals_by_symbol(sb: Client) -> dict[str, dict]:
+    from pipeline.utils.company_names import fundamentals_company_names, universe_company_names
+
+    uni = universe_company_names(sb)
+    names = fundamentals_company_names(sb)
+    fund: dict[str, dict] = {}
+    for r in fetch_all(
+        sb,
+        "fundamentals_snapshot",
+        "symbol, sector, composite_factor_score, industry",
+    ):
+        sym = r.get("symbol")
+        if not sym:
+            continue
+        key = sym.upper()
+        fund[sym] = {
+            **r,
+            "company_name": names.get(key) or uni.get(key) or "",
+        }
+    return fund
+
+
 def rank_candidates(sb: Client, cfg: dict) -> list[dict]:
     radar = {r["symbol"]: r for r in fetch_all(sb, "trend_radar", "symbol, state, quality_rank") if r.get("symbol")}
-    fund = {
-        r["symbol"]: r
-        for r in fetch_all(
-            sb,
-            "fundamentals_snapshot",
-            "symbol, company_name, sector, composite_factor_score, industry",
-        )
-        if r.get("symbol")
-    }
+    fund = _fundamentals_by_symbol(sb)
     analysis = {
         r["symbol"]: r
         for r in fetch_all(sb, "analysis_names", "symbol, vote, buy_count, composite_score")
@@ -209,15 +223,7 @@ def generate_pack(sb: Client, cfg: dict | None = None) -> dict:
     candidates = rank_candidates(sb, cfg)
     symbols = {c["symbol"] for c in candidates}
     bars = _bars_by_symbol(sb, symbols)
-    fund = {
-        r["symbol"]: r
-        for r in fetch_all(
-            sb,
-            "fundamentals_snapshot",
-            "symbol, company_name, sector, industry, composite_factor_score",
-        )
-        if r.get("symbol")
-    }
+    fund = _fundamentals_by_symbol(sb)
     radar = {
         r["symbol"]: r
         for r in fetch_all(sb, "trend_radar", "symbol, state, quality_rank")

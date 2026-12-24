@@ -184,6 +184,9 @@ def _ingest_fundamentals(lse: LSEClient, sb: Client) -> FundamentalsIngestResult
     stocks, screener_error = _load_screener(lse)
     logger.info("Received %d stocks from screener", len(stocks))
 
+    from pipeline.utils.company_names import universe_company_names
+
+    uni_names = universe_company_names(sb)
     rows: list[dict] = []
     upserted = 0
     if not stocks:
@@ -197,6 +200,9 @@ def _ingest_fundamentals(lse: LSEClient, sb: Client) -> FundamentalsIngestResult
                 continue
 
             row = _map_row(stock, FUNDAMENTALS_FIELD_MAP)
+            cn = uni_names.get(symbol.upper())
+            if cn:
+                row["company_name"] = cn
             row["updated_at"] = now
             price = row.get("price")
             if row.get("market_cap") is not None:
@@ -222,7 +228,27 @@ def _ingest_fundamentals(lse: LSEClient, sb: Client) -> FundamentalsIngestResult
                 "Fundamentals upserted batch %d-%d (%d/%d)",
                 i, i + len(batch), upserted, len(rows),
             )
-        except Exception:
+        except Exception as exc:
+            from pipeline.utils.supabase_errors import is_missing_column
+
+            if is_missing_column(exc):
+                slim = [{k: v for k, v in row.items() if k != "company_name"} for row in batch]
+                try:
+                    sb.table("fundamentals_snapshot").upsert(
+                        slim, on_conflict="symbol"
+                    ).execute()
+                    upserted += len(slim)
+                    logger.warning(
+                        "fundamentals_snapshot.company_name missing — apply migration 041; upserted without it"
+                    )
+                    continue
+                except Exception:
+                    logger.exception(
+                        "Failed fundamentals batch %d-%d after stripping company_name",
+                        i,
+                        i + len(batch),
+                    )
+                    continue
             logger.exception(
                 "Failed to upsert fundamentals batch %d-%d", i, i + len(batch)
             )
