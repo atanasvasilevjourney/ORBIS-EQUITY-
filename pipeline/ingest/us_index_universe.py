@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import logging
 import os
+import time
 from datetime import datetime, timezone
 from io import StringIO
 
@@ -26,20 +27,15 @@ logger = logging.getLogger(__name__)
 
 SP500_URL = "https://en.wikipedia.org/wiki/List_of_S%26P_500_companies"
 NDX100_API = "https://api.nasdaq.com/api/quote/list-type/nasdaq100"
+NDX100_WIKI_URL = "https://en.wikipedia.org/wiki/Nasdaq-100"
+
+_NDX_HEADERS = {
+    "User-Agent": "Mozilla/5.0 (compatible; IskrelEquity-Universe/1.0)",
+    "Accept": "application/json",
+}
 
 
-def _fetch_nasdaq100() -> list[dict]:
-    """Official Nasdaq-100 constituent list (symbol + name)."""
-    resp = requests.get(
-        NDX100_API,
-        timeout=30,
-        headers={
-            "User-Agent": "Mozilla/5.0 (compatible; IskrelEquity-Universe/1.0)",
-            "Accept": "application/json",
-        },
-    )
-    resp.raise_for_status()
-    payload = resp.json()
+def _parse_nasdaq100_api_payload(payload: dict) -> list[dict]:
     rows = payload.get("data", {}).get("data", {}).get("rows") or []
     out: list[dict] = []
     for row in rows:
@@ -54,8 +50,57 @@ def _fetch_nasdaq100() -> list[dict]:
                 "industry": "",
             }
         )
-    logger.info("Fetched %d Nasdaq-100 symbols from Nasdaq API", len(out))
     return out
+
+
+def _fetch_nasdaq100_from_api(*, retries: int = 3) -> list[dict]:
+    last_err: Exception | None = None
+    for attempt in range(1, retries + 1):
+        try:
+            resp = requests.get(
+                NDX100_API,
+                timeout=45,
+                headers=_NDX_HEADERS,
+            )
+            resp.raise_for_status()
+            out = _parse_nasdaq100_api_payload(resp.json())
+            if out:
+                logger.info("Fetched %d Nasdaq-100 symbols from Nasdaq API", len(out))
+                return out
+            raise RuntimeError("Nasdaq API returned zero Nasdaq-100 rows")
+        except Exception as err:
+            last_err = err
+            if attempt >= retries:
+                break
+            sleep = 2.0 * attempt
+            logger.warning(
+                "Nasdaq-100 API attempt %d/%d failed: %s — retry in %.1fs",
+                attempt,
+                retries,
+                err,
+                sleep,
+            )
+            time.sleep(sleep)
+    assert last_err is not None
+    raise last_err
+
+
+def _fetch_nasdaq100_from_wikipedia() -> list[dict]:
+    """Fallback when api.nasdaq.com times out or is unavailable."""
+    rows = _scrape_table(NDX100_WIKI_URL)
+    if not rows:
+        raise RuntimeError("Wikipedia Nasdaq-100 scrape returned zero symbols")
+    logger.info("Fetched %d Nasdaq-100 symbols from Wikipedia fallback", len(rows))
+    return rows
+
+
+def _fetch_nasdaq100() -> list[dict]:
+    """Official Nasdaq-100 list with API retries and Wikipedia fallback."""
+    try:
+        return _fetch_nasdaq100_from_api()
+    except Exception:
+        logger.exception("Nasdaq-100 API failed after retries — using Wikipedia fallback")
+        return _fetch_nasdaq100_from_wikipedia()
 
 
 def _scrape_table(url: str, *, user_agent: str = "IskrelEquity-Universe/1.0") -> list[dict]:
