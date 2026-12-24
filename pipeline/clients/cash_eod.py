@@ -55,7 +55,9 @@ class DailyBar:
 
 def yahoo_ticker(symbol: str) -> str:
     """Yahoo uses hyphens for share-class dots (BRK.B → BRK-B)."""
-    return symbol.strip().upper().replace(".", "-")
+    from pipeline.utils.ticker_aliases import resolve_ticker_alias
+
+    return resolve_ticker_alias(symbol).replace(".", "-")
 
 
 def stooq_candidates(symbol: str, country: str | None = None) -> list[str]:

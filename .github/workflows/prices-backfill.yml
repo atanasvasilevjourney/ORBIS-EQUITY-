@@ -1,0 +1,44 @@
+# Manual / scheduled full-universe prices_daily repair (Yahoo → Stooq backfill).
+name: Prices daily backfill
+
+on:
+  workflow_dispatch:
+    inputs:
+      limit:
+        description: Max symbols to repair (0 = entire universe)
+        required: false
+        default: "0"
+      bars:
+        description: Bars per symbol
+        required: false
+        default: "320"
+  schedule:
+  # Sunday 18:00 UTC — heal gaps before the Monday nightly stack
+    - cron: "0 18 * * 0"
+
+jobs:
+  prices-repair:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: ${{ runner.os }}-pip-${{ hashFiles('pipeline/requirements.txt') }}
+
+      - run: pip install -r pipeline/requirements.txt
+
+      - name: Repair prices_daily
+        run: python -m pipeline.ingest.prices_repair
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          PRICE_REPAIR_LIMIT: ${{ github.event.inputs.limit || '0' }}
+          PRICE_REPAIR_BARS: ${{ github.event.inputs.bars || '320' }}
+          PRICE_REPAIR_MAX_SEC: "6600"

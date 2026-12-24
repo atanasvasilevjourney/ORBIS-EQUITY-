@@ -74,7 +74,7 @@ const SCREENER_SORT_LABELS: Record<ScreenerSortKey, string> = {
   symbol: "Ticker",
   orbisScore: "Iskrel",
   dayPct: "Day %",
-  relVolume: "EWMAC",
+  relVolume: "Rel vol",
   pctFromHigh: "Off high",
   rank: "Rank",
   sector: "Sector",
@@ -181,7 +181,7 @@ export function ScreenerSource({ isTos }: { isTos: boolean }) {
                 </> : <SortableTh columnKey="price" label="LAST" levels={levels} align="right" onSort={onHeaderClick} />}
                 <SortableTh columnKey="dayPct" label="DAY" levels={levels} align="right" onSort={onHeaderClick} />
                 {full && <>
-                  <SortableTh columnKey="relVolume" label="EWMAC" levels={levels} align="right" onSort={onHeaderClick} />
+                  <SortableTh columnKey="relVolume" label="Rel vol" levels={levels} align="right" onSort={onHeaderClick} />
                   <SortableTh columnKey="pctFromHigh" label="OFF HIGH" levels={levels} align="right" onSort={onHeaderClick} />
                   <SortableTh columnKey="sector" label="SECTOR" levels={levels} onSort={onHeaderClick} />
                   <SortableTh columnKey="price" label="LAST" levels={levels} align="right" onSort={onHeaderClick} />

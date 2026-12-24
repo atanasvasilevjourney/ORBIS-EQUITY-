@@ -123,9 +123,13 @@ def fetch_watchlist_leaders(sb: Any, *, top_n: int = WATCHLIST_TOP_N) -> list[di
     )
     radar = radar[:top_n]
     syms = {r["symbol"] for r in radar if r.get("symbol")}
+    from pipeline.utils.company_names import fundamentals_company_names, universe_company_names
+
+    uni_names = universe_company_names(sb)
+    fund_names = fundamentals_company_names(sb)
     fund = {
         r["symbol"]: r
-        for r in fetch_all(sb, "fundamentals_snapshot", "symbol, company_name, sector")
+        for r in fetch_all(sb, "fundamentals_snapshot", "symbol, sector")
         if r.get("symbol") in syms
     }
     out = []
@@ -135,7 +139,7 @@ def fetch_watchlist_leaders(sb: Any, *, top_n: int = WATCHLIST_TOP_N) -> list[di
         out.append(
             {
                 "symbol": sym,
-                "company_name": f.get("company_name") or "",
+                "company_name": fund_names.get(sym.upper()) or uni_names.get(sym.upper()) or "",
                 "sector": f.get("sector") or "",
                 "quality_rank": r.get("quality_rank"),
                 "convergence_count": r.get("convergence_count"),
