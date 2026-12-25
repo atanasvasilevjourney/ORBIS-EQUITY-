@@ -156,6 +156,8 @@ class FundamentalsIngestResult:
     rows: list[dict]
     screener_error: str | None
     statement_fills: int
+    tape_patched: int = 0
+    ttm_patched: int = 0
 
 
 def _load_screener(lse: LSEClient) -> tuple[list[dict], str | None]:
@@ -261,7 +263,34 @@ def _ingest_fundamentals(lse: LSEClient, sb: Client) -> FundamentalsIngestResult
             "Statement fill failed; existing fundamentals_snapshot left in place"
         )
 
-    return FundamentalsIngestResult(upserted, rows, screener_error, statement_fills)
+    tape_patched = 0
+    try:
+        from pipeline.compute.tape_snapshot import sync_fundamentals_from_prices
+
+        tape_patched = sync_fundamentals_from_prices(sb)
+        logger.info("Tape refresh patched %d fundamentals_snapshot rows", tape_patched)
+    except Exception:
+        logger.exception("Tape refresh from prices_daily failed")
+
+    ttm_patched = 0
+    try:
+        from pipeline.compute.fundamentals_derived import sync_ttm_ratios
+
+        import os as _os
+
+        cap = int(_os.environ.get("TTM_SYNC_LIMIT", "250"))
+        ttm_patched = sync_ttm_ratios(sb, limit=cap)
+    except Exception:
+        logger.exception("Yahoo TTM refresh failed")
+
+    return FundamentalsIngestResult(
+        upserted,
+        rows,
+        screener_error,
+        statement_fills,
+        tape_patched=tape_patched,
+        ttm_patched=ttm_patched,
+    )
 
 
 def _ingest_insider_trades(lse: LSEClient, sb: Client) -> int:
@@ -368,6 +397,10 @@ def main() -> None:
         headline = f"{result.upserted} screener rows"
         if result.statement_fills:
             headline += f"; {result.statement_fills} statement fills"
+        if result.tape_patched:
+            headline += f"; tape {result.tape_patched}"
+        if result.ttm_patched:
+            headline += f"; ttm {result.ttm_patched}"
         if result.screener_error:
             headline += "; kept prior snapshot"
         run.set_headline(headline)
@@ -385,17 +418,26 @@ def _record_fundamentals_outcome(run, result: FundamentalsIngestResult, sb: Clie
         run.set_row_counts(
             fundamentals=result.upserted,
             statement_fills=result.statement_fills,
+            tape_patched=result.tape_patched,
+            ttm_patched=result.ttm_patched,
         )
         return
 
-    if result.upserted == 0 and result.statement_fills == 0:
+    if (
+        result.upserted == 0
+        and result.statement_fills == 0
+        and result.tape_patched == 0
+        and result.ttm_patched == 0
+    ):
         run.mark_error("fundamentals ingest wrote 0 rows")
-        run.set_row_counts(fundamentals=0, statement_fills=0)
+        run.set_row_counts(fundamentals=0, statement_fills=0, tape_patched=0, ttm_patched=0)
         return
 
     counts: dict = {
         "fundamentals": result.upserted,
         "statement_fills": result.statement_fills,
+        "tape_patched": result.tape_patched,
+        "ttm_patched": result.ttm_patched,
     }
     if result.rows:
         cov, fresh, expected, min_cov = _coverage_guard(sb, result.rows)

@@ -127,18 +127,55 @@ def list_fy_period_ends(us_gaap: dict[str, Any], *, max_periods: int = 3) -> lis
     return periods[:max_periods]
 
 
+def list_quarterly_period_ends(us_gaap: dict[str, Any], *, max_periods: int = 8) -> list[dict]:
+    """Distinct quarterly period ends (10-Q), newest first."""
+    anchors = F_SCORE_FIELD_TAGS["netIncome"] + F_SCORE_FIELD_TAGS["revenue"]
+    seen: dict[tuple[str, str], dict] = {}
+    for tag in anchors:
+        blob = us_gaap.get(tag)
+        if not blob:
+            continue
+        for pt in _first_unit_series(blob):
+            fp = pt.get("fp")
+            if fp not in ("Q1", "Q2", "Q3", "Q4"):
+                continue
+            form = pt.get("form") or ""
+            if form not in Q_FORMS and not form.startswith("10-Q"):
+                continue
+            end = pt.get("end")
+            if not end:
+                continue
+            end_key = str(end)[:10]
+            filed = pt.get("filed") or ""
+            key = (end_key, fp)
+            prev = seen.get(key)
+            if prev is None or filed > prev.get("filed", ""):
+                seen[key] = {
+                    "end": end_key,
+                    "fp": fp,
+                    "fy": pt.get("fy"),
+                    "filed": filed,
+                    "form": form,
+                }
+    periods = sorted(seen.values(), key=lambda p: p["end"], reverse=True)
+    return periods[:max_periods]
+
+
 def build_field_dict(
     us_gaap: dict[str, Any],
     fields: list[str],
     *,
     end: str,
+    fp: str = "FY",
+    forms: frozenset[str] | None = None,
 ) -> dict[str, Any]:
     out: dict[str, Any] = {"_source": "sec"}
+    form_filter = forms if forms is not None else (FY_FORMS if fp == "FY" else Q_FORMS)
     for field in fields:
         tags = F_SCORE_FIELD_TAGS.get(field, [])
-        val = _pick_value(us_gaap, tags, end=end, fp="FY", forms=FY_FORMS)
+        val = _pick_value(us_gaap, tags, end=end, fp=fp, forms=form_filter)
         if val is None:
-            val = _pick_value(us_gaap, tags, end=end, fp="FY")
+            val = _pick_value(us_gaap, tags, end=end, fp=fp)
         if val is not None:
             out[field] = val
     return out

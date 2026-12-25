@@ -73,7 +73,7 @@ class TestProcessTicker:
         assert result["volume_confirmed"] is True
         assert result["breakout_active"] is True
         assert result["z_mom"] == pytest.approx(12.0)
-        assert result["f_ewmac"] == pytest.approx(6.0)
+        assert result["rel_volume"] == pytest.approx(6.0)
         assert result["quality_rank"] >= 70
         assert result["kama_regime"] == 0
 
@@ -99,7 +99,7 @@ class TestProcessTicker:
         assert result is not None
         assert result["state"] == -1
         assert result["entry_timing"] == "off"
-        assert on_watchlist(result["z_mom"], result["f_ewmac"]) is False
+        assert on_watchlist(result["z_mom"], result["rel_volume"]) is False
 
     def test_thresholds_match_watchlist_contract(self):
         assert WATCH_MIN_DAY_PCT == 4.0

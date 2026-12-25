@@ -115,13 +115,11 @@ def sync_fundamentals_from_prices(sb) -> int:
         sb,
         cutoff,
         select="symbol, date, open, high, low, close, adj_close, volume",
+        symbols=symbols,
     )
     by: dict[str, list[dict]] = {}
-    sym_set = {s.upper() for s in symbols}
     for r in all_rows:
         sym = (r.get("symbol") or "").upper()
-        if sym not in sym_set:
-            continue
         by.setdefault(sym, []).append(r)
 
     now = datetime.now(timezone.utc).isoformat()

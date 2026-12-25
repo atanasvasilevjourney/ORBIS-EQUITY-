@@ -329,6 +329,46 @@ def _latest_prices(sb) -> dict[str, float]:
     return {s: v[1] for s, v in px.items() if v[1] > 0}
 
 
+_QUARTER_PERIODS = frozenset({"Q1", "Q2", "Q3", "Q4"})
+
+
+def ttm_net_income_from_quarter_rows(rows: list[dict]) -> tuple[float | None, str | None]:
+    """Sum net income over the latest four stored quarterly income reports."""
+    eligible: list[tuple[str, float, dict]] = []
+    for row in rows:
+        if row.get("period") not in _QUARTER_PERIODS:
+            continue
+        data = row.get("data") if isinstance(row.get("data"), dict) else {}
+        ni = _f(data, "netIncome")
+        if ni is None:
+            continue
+        end = str(row.get("date") or "")[:10]
+        eligible.append((end, ni, row))
+    eligible.sort(key=lambda t: t[0], reverse=True)
+    if len(eligible) < 4:
+        return None, None
+    block = eligible[:4]
+    ttm = sum(x[1] for x in block)
+    as_of_raw = block[0][2].get("filing_date") or block[0][0]
+    return ttm, str(as_of_raw)[:10]
+
+
+def _quarterly_income_by_symbol(sb) -> dict[str, list[dict]]:
+    rows = fetch_all(
+        sb,
+        "financial_reports",
+        "symbol, date, filing_date, period, data",
+        filters=lambda q: q.eq("report_type", "income").in_("period", list(_QUARTER_PERIODS)),
+        order=("date", True),
+    )
+    by: dict[str, list[dict]] = {}
+    for r in rows:
+        sym = r.get("symbol")
+        if sym:
+            by.setdefault(sym, []).append(r)
+    return by
+
+
 def _statement_rows_by_symbol(sb, as_of: date) -> dict[str, dict[str, list]]:
     by: dict[str, dict[str, list]] = {}
     for rt in ("income", "balance", "cashflow", "growth", "metrics"):
@@ -381,6 +421,7 @@ def fill_missing_from_statements(sb) -> int:
         if r.get("symbol")
     }
     reports = _statement_rows_by_symbol(sb, as_of)
+    quarterly_income = _quarterly_income_by_symbol(sb)
     prices = _latest_prices(sb)
     updates: list[dict] = []
     now = datetime.now(timezone.utc).isoformat()
@@ -408,6 +449,30 @@ def fill_missing_from_statements(sb) -> int:
             fields,
             ratios_date=_ratios_date_from_income(inc[0] if inc else None),
         )
+        ttm_ni, ttm_as_of = ttm_net_income_from_quarter_rows(quarterly_income.get(sym, []))
+        if ttm_ni is not None:
+            cur_snap = existing.get(sym) or {}
+            snap_rd = str(cur_snap.get("ratios_date") or "")[:10]
+            if not snap_rd or (ttm_as_of and ttm_as_of >= snap_rd):
+                if cur_snap.get("net_income") is None or float(ttm_ni) != float(
+                    cur_snap.get("net_income") or 0
+                ):
+                    patch = patch or {}
+                    patch["net_income"] = round(float(ttm_ni), 2)
+                px = prices.get(sym) or cur_snap.get("price")
+                sh = fields.get("weightedAverageShsOutDil") or fields.get("weightedAverageShsOut")
+                if not sh and inc:
+                    inc_blob = inc[0].get("data") if isinstance(inc[0], dict) else inc[0]
+                    sh = _f(inc_blob if isinstance(inc_blob, dict) else {}, "weightedAverageShsOutDil")
+                if px and sh and float(sh) > 0:
+                    eps_ttm = float(ttm_ni) / float(sh)
+                    if eps_ttm != 0:
+                        patch = patch or {}
+                        patch["pe_ratio"] = round(float(px) / eps_ttm, 2)
+                        patch["eps"] = round(eps_ttm, 4)
+                if ttm_as_of:
+                    patch = patch or {}
+                    patch["ratios_date"] = ttm_as_of
         if not patch:
             continue
         patch["symbol"] = sym

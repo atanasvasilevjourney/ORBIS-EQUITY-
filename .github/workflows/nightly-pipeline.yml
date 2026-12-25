@@ -221,7 +221,7 @@ jobs:
   # ---------------------------------------------------------------------------
   ingest-financial-reports:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 45
     needs: ingest-fundamentals
     if: >-
       github.event_name == 'workflow_dispatch'

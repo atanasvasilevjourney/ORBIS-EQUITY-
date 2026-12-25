@@ -160,10 +160,14 @@ def _run_aggregates(sb, run) -> None:
     # Compute breadth
     breadth = compute_breadth(radar_data, universe_data)
 
-    cutoff = (trading_asof - timedelta(days=285)).isoformat()
-    px_rows = fetch_prices_since(sb, cutoff, select="symbol,date,close,high,low")
     active_syms = [u["symbol"] for u in universe_data if u.get("symbol")]
-    px_rows = [r for r in px_rows if r.get("symbol") in set(active_syms)]
+    cutoff = (trading_asof - timedelta(days=285)).isoformat()
+    px_rows = fetch_prices_since(
+        sb,
+        cutoff,
+        select="symbol,date,close,high,low",
+        symbols=active_syms,
+    )
     frames = build_price_frames(px_rows)
     index_frames = {
         sym: frames[sym]

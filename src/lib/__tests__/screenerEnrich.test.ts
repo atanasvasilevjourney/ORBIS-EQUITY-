@@ -1,5 +1,42 @@
 import { describe, expect, it } from "vitest";
-import { buildScreenerRow } from "@/lib/screenerEnrich";
+import { buildScreenerRow, screenerRadarMetrics } from "@/lib/screenerEnrich";
+
+describe("screenerRadarMetrics", () => {
+  it("returns rel_volume and f_ewmac independently when split columns exist", () => {
+    const m = screenerRadarMetrics({
+      symbol: "FISV",
+      state: 1,
+      quality_rank: 80,
+      z_mom: 2,
+      rel_volume: 1.289,
+      f_ewmac: 0.42,
+      z_52: 0,
+      breakout_active: true,
+      volume_confirmed: false,
+      convergence_count: 2,
+      state_changed_at: null,
+    });
+    expect(m.relVolume).toBe(1.289);
+    expect(m.fEwmac).toBe(0.42);
+  });
+
+  it("legacy rows map f_ewmac to relVolume only", () => {
+    const m = screenerRadarMetrics({
+      symbol: "FISV",
+      state: 1,
+      quality_rank: 80,
+      z_mom: 2,
+      f_ewmac: 1.289,
+      z_52: 0,
+      breakout_active: true,
+      volume_confirmed: false,
+      convergence_count: 2,
+      state_changed_at: null,
+    });
+    expect(m.relVolume).toBe(1.289);
+    expect(m.fEwmac).toBeNull();
+  });
+});
 
 describe("buildScreenerRow", () => {
   it("preserves missing radar metrics as null instead of inventing zeros", () => {
@@ -42,7 +79,8 @@ describe("buildScreenerRow", () => {
         state: 1,
         quality_rank: 50,
         z_mom: 2.5,
-        f_ewmac: 1.2,
+        rel_volume: 1.2,
+        f_ewmac: 0.15,
         z_52: 0.5,
         breakout_active: false,
         volume_confirmed: false,
@@ -71,7 +109,7 @@ describe("buildScreenerRow", () => {
     expect(withZ.dayPct).toBeNull();
     expect(withZ.zMom).toBe(2.5);
     expect(withZ.relVolume).toBe(1.2);
-    expect(withZ.fEwmac).toBeNull();
+    expect(withZ.fEwmac).toBe(0.15);
 
     expect(row).toMatchObject({
       hasTrendRadar: false,

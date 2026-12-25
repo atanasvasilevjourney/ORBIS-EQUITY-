@@ -145,7 +145,7 @@ def _run(sb, run) -> None:
     radar_rows = fetch_all(
         sb,
         "trend_radar",
-        "symbol, state, quality_rank, z_mom, f_ewmac, convergence_count, entry_timing",
+        "symbol, state, quality_rank, z_mom, rel_volume, f_ewmac, convergence_count, entry_timing",
     )
     radar_by_sym = {r["symbol"]: r for r in radar_rows if r.get("symbol")}
 
