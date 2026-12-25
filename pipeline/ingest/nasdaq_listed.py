@@ -63,7 +63,10 @@ def main() -> None:
 
     stocks = fetch_nasdaq_listed_symbols()
     if not stocks:
-        raise RuntimeError("Nasdaq listed sync returned zero symbols")
+        logger.error(
+            "Nasdaq listed sync returned zero symbols — keeping existing universe_members"
+        )
+        return
 
     logger.info("Fetched %d Nasdaq common stocks from Trader directory", len(stocks))
     sb = create_client(url, key)
