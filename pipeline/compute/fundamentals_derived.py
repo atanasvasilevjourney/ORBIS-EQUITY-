@@ -10,7 +10,7 @@ from typing import Any
 from pipeline.fundamentals.sector_class import is_financial_sector
 from pipeline.utils.market_cap import normalize_market_cap_usd
 from pipeline.utils.pit_reports import latest_fy_reports_as_of, latest_fy_rows_as_of
-from pipeline.utils.supabase import fetch_all
+from pipeline.utils.supabase import fetch_all, fetch_latest_closes
 
 logger = logging.getLogger(__name__)
 _CONFIG = Path(__file__).resolve().parents[2] / "shared" / "fundamentals_config.json"
@@ -318,15 +318,9 @@ def _reports_by_symbol(sb, as_of: date) -> dict[str, dict[str, dict]]:
     return by
 
 
-def _latest_prices(sb) -> dict[str, float]:
-    rows = fetch_all(sb, "prices_daily", "symbol, date, close", order=("date", True))
-    px: dict[str, tuple[str, float]] = {}
-    for r in rows:
-        sym = r["symbol"]
-        d = str(r["date"])[:10]
-        if sym not in px or d > px[sym][0]:
-            px[sym] = (d, float(r["close"] or 0))
-    return {s: v[1] for s, v in px.items() if v[1] > 0}
+def _latest_prices(sb, symbols: list[str] | None = None) -> dict[str, float]:
+    """Per-symbol last close; never OFFSET-scans all rows of prices_daily."""
+    return fetch_latest_closes(sb, symbols)
 
 
 _QUARTER_PERIODS = frozenset({"Q1", "Q2", "Q3", "Q4"})
@@ -422,7 +416,7 @@ def fill_missing_from_statements(sb) -> int:
     }
     reports = _statement_rows_by_symbol(sb, as_of)
     quarterly_income = _quarterly_income_by_symbol(sb)
-    prices = _latest_prices(sb)
+    prices = _latest_prices(sb, symbols=list(sector_map.keys()))
     updates: list[dict] = []
     now = datetime.now(timezone.utc).isoformat()
     for sym, (sec, ind) in sector_map.items():
@@ -496,7 +490,7 @@ def run_derived(sb) -> dict[str, int]:
     )
     sector_map = {r["symbol"]: (r.get("sector"), r.get("industry")) for r in universe}
     reports = _reports_by_symbol(sb, as_of)
-    prices = _latest_prices(sb)
+    prices = _latest_prices(sb, symbols=list(sector_map.keys()))
 
     updates: list[dict] = []
     for sym in sector_map:
@@ -545,11 +539,10 @@ def sync_ttm_ratios(sb, *, limit: int = 40) -> int:
         "fundamentals_snapshot",
         "symbol, price, eps, eps_diluted, net_income, ratios_date",
     )
-    prices = _latest_prices(sb)
     now = datetime.now(timezone.utc).isoformat()
-    updates: list[dict] = []
+    pending: list[tuple[dict, float, str | None]] = []
     for row in snaps:
-        if len(updates) >= cap:
+        if len(pending) >= cap:
             break
         sym = row.get("symbol")
         if not sym:
@@ -557,6 +550,12 @@ def sync_ttm_ratios(sb, *, limit: int = 40) -> int:
         ttm, as_of = ttm_net_income_from_quarterly(sym)
         if ttm is None:
             continue
+        pending.append((row, ttm, as_of))
+
+    prices = _latest_prices(sb, symbols=[r.get("symbol") for r, _, _ in pending if r.get("symbol")])
+    updates: list[dict] = []
+    for row, ttm, as_of in pending:
+        sym = row.get("symbol")
         patch: dict[str, Any] = {
             "symbol": sym,
             "net_income": ttm,
