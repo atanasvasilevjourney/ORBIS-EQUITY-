@@ -1,11 +1,22 @@
 """Paginated Supabase helpers — avoids PostgREST 1000-row default cap."""
 from __future__ import annotations
 
+import re
 from typing import Any, Callable
 
 from supabase import Client
 
 PAGE_SIZE = 1000
+
+_POSTGREST_QUOTED = re.compile(r"[^A-Za-z0-9._\-]")
+
+
+def _postgrest_quote(value: str) -> str:
+    """Quote filter literals that are not simple identifiers."""
+    if _POSTGREST_QUOTED.search(value):
+        escaped = value.replace('"', '\\"')
+        return f'"{escaped}"'
+    return value
 
 
 def fetch_all(
@@ -54,25 +65,88 @@ def fetch_prices_since(
     *,
     select: str = "symbol,date,open,high,low,close,volume",
     page_size: int = PAGE_SIZE,
+    symbols: list[str] | None = None,
 ) -> list[dict]:
-    """Paginated ``prices_daily`` rows on or after ``cutoff`` (stable symbol/date order)."""
-    offset = 0
+    """Paginated ``prices_daily`` rows on or after ``cutoff`` (stable symbol/date order).
+
+    Uses keyset pagination on (symbol, date) so large tables do not scan with high OFFSET.
+    Optional ``symbols`` restricts the query to IN-batches (also avoids OFFSET scans).
+    """
+    if symbols:
+        return _fetch_prices_since_symbol_batches(
+            sb, cutoff, select=select, symbols=symbols, page_size=page_size
+        )
+    return _fetch_prices_since_keyset(sb, cutoff, select=select, page_size=page_size)
+
+
+def _fetch_prices_since_symbol_batches(
+    sb: Client,
+    cutoff: str,
+    *,
+    select: str,
+    symbols: list[str],
+    page_size: int,
+    batch_size: int = 250,
+) -> list[dict]:
+    sym_list = sorted({s for s in symbols if s})
     all_rows: list[dict] = []
+    for i in range(0, len(sym_list), batch_size):
+        chunk = sym_list[i : i + batch_size]
+        offset = 0
+        while True:
+            resp = (
+                sb.table("prices_daily")
+                .select(select)
+                .gte("date", cutoff)
+                .in_("symbol", chunk)
+                .order("symbol")
+                .order("date")
+                .range(offset, offset + page_size - 1)
+                .execute()
+            )
+            rows = resp.data or []
+            all_rows.extend(rows)
+            if len(rows) < page_size:
+                break
+            offset += page_size
+    return all_rows
+
+
+def _fetch_prices_since_keyset(
+    sb: Client,
+    cutoff: str,
+    *,
+    select: str,
+    page_size: int,
+) -> list[dict]:
+    all_rows: list[dict] = []
+    last_symbol: str | None = None
+    last_date: str | None = None
+
     while True:
-        resp = (
+        query = (
             sb.table("prices_daily")
             .select(select)
             .gte("date", cutoff)
             .order("symbol")
             .order("date")
-            .range(offset, offset + page_size - 1)
-            .execute()
+            .limit(page_size)
         )
+        if last_symbol is not None and last_date is not None:
+            sym = _postgrest_quote(last_symbol)
+            date_lit = _postgrest_quote(last_date)
+            query = query.or_(f"symbol.gt.{sym},and(symbol.eq.{sym},date.gt.{date_lit})")
+        resp = query.execute()
         rows = resp.data or []
         all_rows.extend(rows)
         if len(rows) < page_size:
             break
-        offset += page_size
+        tail = rows[-1]
+        last_symbol = str(tail.get("symbol") or "")
+        last_date = str(tail.get("date") or "")[:10]
+        if not last_symbol or not last_date:
+            break
+
     return all_rows
 
 

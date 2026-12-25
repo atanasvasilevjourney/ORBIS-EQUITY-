@@ -67,6 +67,7 @@ export async function GET(req: NextRequest) {
       state: number;
       quality_rank: number;
       z_mom: number;
+      rel_volume?: number | null;
       f_ewmac: number;
       z_52: number;
       breakout_active: boolean;
@@ -169,9 +170,9 @@ export async function GET(req: NextRequest) {
     };
 
     const radarFull =
-      "symbol, state, quality_rank, z_mom, f_ewmac, z_52, breakout_active, volume_confirmed, kama_regime, adx, entry_timing, convergence_count, state_changed_at, computed_at";
+      "symbol, state, quality_rank, z_mom, rel_volume, f_ewmac, z_52, breakout_active, volume_confirmed, kama_regime, adx, entry_timing, convergence_count, state_changed_at, computed_at";
     const radarBase =
-      "symbol, state, quality_rank, z_mom, f_ewmac, z_52, breakout_active, volume_confirmed, convergence_count, state_changed_at, computed_at";
+      "symbol, state, quality_rank, z_mom, rel_volume, f_ewmac, z_52, breakout_active, volume_confirmed, convergence_count, state_changed_at, computed_at";
 
     let allRadar: RadarRow[];
     const useStrategyBus = strategyBuySymbols.length > 0 && !deskMode;
@@ -244,6 +245,7 @@ export async function GET(req: NextRequest) {
         state: null,
         quality_rank: null,
         z_mom: null,
+        rel_volume: null,
         f_ewmac: null,
         z_52: null,
         breakout_active: null,

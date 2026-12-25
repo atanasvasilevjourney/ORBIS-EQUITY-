@@ -74,7 +74,7 @@ def build_watchlist_history(df: pd.DataFrame) -> pd.DataFrame:
                 "state": state,
                 "on_list_flip": flip_on,
                 "day_pct": sig["z_mom"],
-                "rel_vol": sig["f_ewmac"],
+                "rel_vol": sig.get("rel_volume") or sig.get("f_ewmac"),
                 "entry_timing": sig["entry_timing"],
                 "quality_rank": sig["quality_rank"],
             }

@@ -21,6 +21,7 @@ from pipeline.clients.sec_xbrl_map import (
     INCOME_FIELDS,
     build_field_dict,
     list_fy_period_ends,
+    list_quarterly_period_ends,
     score_f_score_readiness,
 )
 
@@ -125,44 +126,81 @@ def fetch_companyfacts(cik: int, *, session: requests.Session | None = None) -> 
     return _get_json(url, session=session)
 
 
+def _append_period_rows(
+    *,
+    symbol: str,
+    us_gaap: dict,
+    entity_cik: int | None,
+    period_label: str,
+    end: str,
+    filed: str | None,
+    fy: int | None,
+    rows: list[dict],
+) -> None:
+    income = build_field_dict(
+        us_gaap, INCOME_FIELDS, end=end, fp=period_label
+    )
+    balance = build_field_dict(
+        us_gaap, BALANCE_FIELDS, end=end, fp=period_label
+    )
+    cashflow = build_field_dict(
+        us_gaap, CASHFLOW_FIELDS, end=end, fp=period_label
+    )
+    fiscal_year = str(fy) if fy is not None else end[:4]
+    base = {
+        "symbol": symbol,
+        "period": period_label,
+        "date": end,
+        "fiscal_year": fiscal_year,
+        "reported_currency": "USD",
+        "cik": str(entity_cik).zfill(10) if entity_cik is not None else None,
+        "filing_date": filed[:10] if filed else None,
+    }
+    for report_type, data in (
+        ("income", income),
+        ("balance", balance),
+        ("cashflow", cashflow),
+    ):
+        if len(data) <= 1:
+            continue
+        rows.append({**base, "report_type": report_type, "data": data})
+
+
 def companyfacts_to_report_rows(
     symbol: str,
     facts: dict,
     *,
     cik: int | None = None,
     max_fy: int = 3,
+    max_quarters: int = 8,
 ) -> list[dict]:
     us_gaap = (facts.get("facts") or {}).get("us-gaap") or {}
     if not us_gaap:
         return []
     entity_cik = cik or facts.get("cik")
-    periods = list_fy_period_ends(us_gaap, max_periods=max_fy)
     rows: list[dict] = []
-    for per in periods:
-        end = per["end"]
-        income = build_field_dict(us_gaap, INCOME_FIELDS, end=end)
-        balance = build_field_dict(us_gaap, BALANCE_FIELDS, end=end)
-        cashflow = build_field_dict(us_gaap, CASHFLOW_FIELDS, end=end)
-        fy = per.get("fy")
-        fiscal_year = str(fy) if fy is not None else end[:4]
-        filed = per.get("filed")
-        base = {
-            "symbol": symbol,
-            "period": "FY",
-            "date": end,
-            "fiscal_year": fiscal_year,
-            "reported_currency": "USD",
-            "cik": str(entity_cik).zfill(10) if entity_cik is not None else None,
-            "filing_date": filed[:10] if filed else None,
-        }
-        for report_type, data in (
-            ("income", income),
-            ("balance", balance),
-            ("cashflow", cashflow),
-        ):
-            if len(data) <= 1:
-                continue
-            rows.append({**base, "report_type": report_type, "data": data})
+    for per in list_fy_period_ends(us_gaap, max_periods=max_fy):
+        _append_period_rows(
+            symbol=symbol,
+            us_gaap=us_gaap,
+            entity_cik=entity_cik,
+            period_label="FY",
+            end=per["end"],
+            filed=per.get("filed"),
+            fy=per.get("fy"),
+            rows=rows,
+        )
+    for per in list_quarterly_period_ends(us_gaap, max_periods=max_quarters):
+        _append_period_rows(
+            symbol=symbol,
+            us_gaap=us_gaap,
+            entity_cik=entity_cik,
+            period_label=str(per["fp"]),
+            end=per["end"],
+            filed=per.get("filed"),
+            fy=per.get("fy"),
+            rows=rows,
+        )
     return rows
 
 
@@ -180,7 +218,8 @@ class SecFinancialsBatchResult:
 
 def _classify_symbol_rows(rows: list[dict]) -> tuple[bool, list[str]]:
     by_type: dict[str, dict] = {}
-    for r in rows:
+    fy_rows = [r for r in rows if r.get("period") == "FY"]
+    for r in fy_rows:
         if r.get("report_type") in ("income", "balance", "cashflow"):
             by_type[r["report_type"]] = r.get("data") or {}
     present, missing = score_f_score_readiness(
@@ -192,30 +231,86 @@ def _classify_symbol_rows(rows: list[dict]) -> tuple[bool, list[str]]:
     return full, missing
 
 
+def _fetch_sec_symbol_rows(
+    symbol: str,
+    cik: int,
+    *,
+    max_fy: int,
+    max_quarters: int,
+) -> tuple[list[dict], str | None]:
+    """Returns (rows, error_code). ``error_code`` is ``404`` for missing companyfacts."""
+    session = _session()
+    try:
+        facts = fetch_companyfacts(cik, session=session)
+        rows = companyfacts_to_report_rows(
+            symbol,
+            facts,
+            cik=cik,
+            max_fy=max_fy,
+            max_quarters=max_quarters,
+        )
+        return rows, None
+    except requests.HTTPError as err:
+        if err.response is not None and err.response.status_code == 404:
+            return [], "404"
+        logger.warning("SEC companyfacts HTTP error for %s (CIK %s): %s", symbol, cik, err)
+        return [], "http"
+    except Exception:
+        logger.warning("SEC companyfacts failed for %s (CIK %s)", symbol, cik, exc_info=True)
+        return [], "error"
+
+
 def fetch_sec_financials_batch(
     symbols: list[str],
     *,
     max_fy: int = 3,
+    max_quarters: int = 8,
     ticker_index: dict[str, int] | None = None,
 ) -> SecFinancialsBatchResult:
     if not symbols:
         return SecFinancialsBatchResult([], 0, 0, 0, 0, 0, 0, {})
 
-    index = ticker_index or load_company_tickers()
-    session = _session()
-    all_rows: list[dict] = []
-    ok = no_cik = failed = partial = full_cov = 0
-    missing_counts: dict[str, int] = {}
+    from concurrent.futures import ThreadPoolExecutor, as_completed
 
+    index = ticker_index or load_company_tickers()
+    workers = int(os.getenv("SEC_FINANCIALS_WORKERS", "8"))
+    work: list[tuple[str, int]] = []
+    no_cik = 0
     for symbol in symbols:
         cik = resolve_cik(symbol, index)
         if cik is None:
             no_cik += 1
             continue
-        try:
-            facts = fetch_companyfacts(cik, session=session)
-            rows = companyfacts_to_report_rows(symbol, facts, cik=cik, max_fy=max_fy)
-            if not rows:
+        work.append((symbol, cik))
+
+    all_rows: list[dict] = []
+    ok = failed = partial = full_cov = 0
+    missing_counts: dict[str, int] = {}
+    not_found = 0
+
+    with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
+        futures = {
+            pool.submit(
+                _fetch_sec_symbol_rows,
+                symbol,
+                cik,
+                max_fy=max_fy,
+                max_quarters=max_quarters,
+            ): (symbol, cik)
+            for symbol, cik in work
+        }
+        for fut in as_completed(futures):
+            symbol, cik = futures[fut]
+            try:
+                rows, err = fut.result()
+            except Exception:
+                logger.warning("SEC worker failed for %s (CIK %s)", symbol, cik, exc_info=True)
+                failed += 1
+                continue
+            if err == "404":
+                not_found += 1
+                continue
+            if err or not rows:
                 failed += 1
                 continue
             sym_rows = [r for r in rows if r["symbol"] == symbol]
@@ -229,9 +324,9 @@ def fetch_sec_financials_batch(
                 for m in missing:
                     missing_counts[m] = missing_counts.get(m, 0) + 1
             all_rows.extend(rows)
-        except Exception:
-            logger.warning("SEC companyfacts failed for %s (CIK %s)", symbol, cik, exc_info=True)
-            failed += 1
+
+    if not_found:
+        logger.info("SEC companyfacts 404 for %d symbols (no EDGAR XBRL bundle)", not_found)
 
     return SecFinancialsBatchResult(
         rows=all_rows,

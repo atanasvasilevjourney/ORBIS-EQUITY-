@@ -15,6 +15,7 @@ type RadarSnap = {
   state: number | null;
   quality_rank: number | null;
   z_mom: number | null;
+  rel_volume?: number | null;
   f_ewmac: number | null;
   z_52: number | null;
   breakout_active: boolean | null;
@@ -34,6 +35,29 @@ type UniverseSnap = {
   exchange: string | null;
   tier: string | null;
 };
+
+/** Map trend_radar volume + Carver EWMAC without conflating legacy rows. */
+export function screenerRadarMetrics(r: RadarSnap): {
+  relVolume: number | null;
+  fEwmac: number | null;
+  relVolumeNote: string;
+} {
+  const note =
+    "Share volume vs prior 50-session average (trend_radar.rel_volume).";
+  if (r.rel_volume != null) {
+    return {
+      relVolume: r.rel_volume,
+      fEwmac: r.f_ewmac,
+      relVolumeNote: note,
+    };
+  }
+  // Pre-split rows stored relative volume in f_ewmac.
+  return {
+    relVolume: r.f_ewmac,
+    fEwmac: null,
+    relVolumeNote: "Share volume vs prior 50-session average (legacy f_ewmac column).",
+  };
+}
 
 export function buildScreenerRow(
   r: RadarSnap,
@@ -56,6 +80,7 @@ export function buildScreenerRow(
   });
   const flow = optionsFlowProxy(quote);
   const dayFromTape = quote?.dayPct ?? null;
+  const radar = screenerRadarMetrics(r);
 
   return {
     symbol: r.symbol,
@@ -67,8 +92,7 @@ export function buildScreenerRow(
     state: r.state,
     rank: r.quality_rank,
     zMom: r.z_mom,
-    // trend_radar.f_ewmac stores relative volume (today vs 50d avg), not Carver EWMAC.
-    fEwmac: null,
+    fEwmac: radar.fEwmac,
     z52: r.z_52,
     breakout: r.breakout_active,
     volumeConfirmed: r.volume_confirmed,
@@ -79,8 +103,8 @@ export function buildScreenerRow(
     stateChangedAt: r.state_changed_at,
     dayPct: dayFromTape,
     dayPctSource: dayFromTape != null ? ("session_close" as const) : null,
-    relVolume: r.f_ewmac,
-    relVolumeNote: "Share volume vs prior 50-session average (trend_radar).",
+    relVolume: radar.relVolume,
+    relVolumeNote: radar.relVolumeNote,
     pctFromHigh: r.z_52 == null ? null : r.z_52 * 100,
     price: refreshed.price,
     priceAsOf: refreshed.priceAsOf,

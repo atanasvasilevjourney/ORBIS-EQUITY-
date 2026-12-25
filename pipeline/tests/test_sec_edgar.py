@@ -30,6 +30,14 @@ def test_resolve_cik_handles_class_shares(ticker_index):
     assert resolve_cik("BF-B", ticker_index) == 1467858
 
 
+def test_msft_fixture_includes_quarterly_income_rows():
+    facts = load_companyfacts_fixture(FIXTURES / "MSFT_companyfacts.json")
+    rows = companyfacts_to_report_rows("MSFT", facts, cik=789019, max_fy=1, max_quarters=4)
+    quarterly = [r for r in rows if r.get("period") in ("Q1", "Q2", "Q3", "Q4") and r["report_type"] == "income"]
+    assert quarterly
+    assert any((r.get("data") or {}).get("netIncome") is not None for r in quarterly)
+
+
 def test_aapl_fixture_produces_fy_rows_and_f_score():
     facts = load_companyfacts_fixture(FIXTURES / "AAPL_companyfacts.json")
     rows = companyfacts_to_report_rows("AAPL", facts, cik=320193, max_fy=3)

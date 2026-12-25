@@ -33,6 +33,13 @@ def rs_sort_enabled(rows: Sequence[Mapping]) -> bool:
     return rs_coverage_ratio(rows) >= RS_COVERAGE_MIN
 
 
+def _relative_volume(row: Mapping) -> float:
+    raw = row.get("rel_volume")
+    if raw is not None:
+        return float(raw)
+    return float(row.get("f_ewmac") or 0)
+
+
 def xs_eligible(row: Mapping, *, min_rank: int = MIN_RANK, require_rs: bool = False) -> bool:
     """Gapper gate, or residual-strength gate when ``require_rs`` is set."""
     if require_rs:
@@ -43,7 +50,7 @@ def xs_eligible(row: Mapping, *, min_rank: int = MIN_RANK, require_rs: bool = Fa
         return False
     if float(row.get("z_mom") or 0) <= 0:
         return False
-    if float(row.get("f_ewmac") or 0) <= 0:
+    if _relative_volume(row) <= 0:
         return False
     return True
 
@@ -81,7 +88,7 @@ def select_xs_targets(
                 sym,
                 int(row.get("quality_rank") or 0),
                 int(row.get("convergence_count") or 0),
-                float(row.get("f_ewmac") or 0),
+                _relative_volume(row),
                 rs,
                 _timing_flag(int(row.get("state") or 0)),
             )

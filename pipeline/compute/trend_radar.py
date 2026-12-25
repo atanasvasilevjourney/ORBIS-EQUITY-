@@ -15,7 +15,8 @@ those names are not in this universe, and `prices_daily` has no share count.
 
 Column mapping on `trend_radar` (existing schema):
   z_mom              day percent change (4.2 means +4.2%)
-  f_ewmac            relative volume (today / 50-day average, shifted 1 bar)
+  rel_volume         relative volume (today / 50-day average, shifted 1 bar)
+  f_ewmac            Carver EWMAC forecast (fast/slow EMA vs volatility)
   z_52               (close / session high) - 1   (0 = closed at the high)
   breakout_active    close within 1% of the session high
   volume_confirmed   relative volume >= 5
@@ -43,6 +44,11 @@ logger = logging.getLogger(__name__)
 REL_VOL_BARS = 50
 MIN_HISTORY_DAYS = REL_VOL_BARS + 1  # average excludes today
 
+# Carver EWMAC (equity-calibrated; same spans as legacy trend radar)
+EWMAC_FAST = 32
+EWMAC_SLOW = 128
+EWMAC_VOL_WINDOW = 20
+
 WATCH_MIN_DAY_PCT = 4.0
 WATCH_MIN_REL_VOLUME = 2.0
 HOT_MIN_DAY_PCT = 10.0
@@ -59,6 +65,25 @@ def day_percent_change(close: pd.Series) -> float:
     if prev <= 0:
         return 0.0
     return (last / prev - 1.0) * 100.0
+
+
+def compute_carver_ewmac(prices: pd.Series) -> float | None:
+    """EWMAC forecast: (fast_ema - slow_ema) / (price * rolling vol)."""
+    if len(prices) < EWMAC_SLOW + EWMAC_VOL_WINDOW:
+        return None
+
+    fast = prices.ewm(span=EWMAC_FAST, min_periods=EWMAC_FAST).mean()
+    slow = prices.ewm(span=EWMAC_SLOW, min_periods=EWMAC_SLOW).mean()
+    diff = float(fast.iloc[-1] - slow.iloc[-1])
+
+    returns = prices.pct_change()
+    vol = returns.rolling(EWMAC_VOL_WINDOW).std().iloc[-1]
+
+    last = float(prices.iloc[-1])
+    if vol and vol > 0 and last > 0:
+        forecast = diff / (last * float(vol))
+        return float(np.clip(forecast, -3, 3))
+    return None
 
 
 def relative_volume(volume: pd.Series, length: int = REL_VOL_BARS) -> float:
@@ -117,6 +142,7 @@ def process_ticker(df: pd.DataFrame) -> dict | None:
 
     day_pct = day_percent_change(close)
     rel_vol = relative_volume(volume)
+    carver = compute_carver_ewmac(close)
     off_high = percent_from_high(close, high)
     listed = on_watchlist(day_pct, rel_vol)
     hot = is_hot(day_pct, rel_vol)
@@ -146,7 +172,8 @@ def process_ticker(df: pd.DataFrame) -> dict | None:
         "state": state,
         "quality_rank": watch_rank(listed, off_high, day_pct),
         "z_mom": round(day_pct, 4),
-        "f_ewmac": round(rel_vol, 4),
+        "rel_volume": round(rel_vol, 4),
+        "f_ewmac": round(carver, 4) if carver is not None else None,
         "z_52": round(off_high / 100.0, 4),
         "breakout_active": bool(near_high),
         "volume_confirmed": bool(rel_vol >= HOT_MIN_REL_VOLUME),
@@ -202,7 +229,7 @@ def _run_trend_radar(sb, run) -> None:
 
     cutoff = (date.today() - timedelta(days=120)).isoformat()
     logger.info("Fetching prices since %s...", cutoff)
-    all_prices = fetch_prices_since(sb, cutoff)
+    all_prices = fetch_prices_since(sb, cutoff, symbols=symbols)
 
     logger.info("Fetched %d price rows, processing...", len(all_prices))
 
