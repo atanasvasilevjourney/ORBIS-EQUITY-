@@ -74,7 +74,10 @@ def test_build_merged_universe_preserve_only_skips_live_writes():
     assert {s["symbol"] for s in stocks} == {"JPM", "NVDA"}
 
 
-def test_main_preserve_only_exits_without_upsert():
+def test_main_preserve_only_exits_without_upsert(monkeypatch):
+    monkeypatch.setenv("SUPABASE_URL", "https://example.supabase.co")
+    monkeypatch.setenv("SUPABASE_SERVICE_KEY", "test-key")
+
     sb = MagicMock()
     table = MagicMock()
     sb.table.return_value = table
