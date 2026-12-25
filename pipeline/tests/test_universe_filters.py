@@ -14,13 +14,40 @@ def test_pharma_by_industry():
 
 def test_loop_tradable():
     assert is_loop_tradable(
-        {"tier": "us_large", "is_active": True, "industry": "Software", "sector": "Technology"}
+        {
+            "symbol": "MSFT",
+            "tier": "us_large",
+            "is_active": True,
+            "industry": "Software",
+            "sector": "Technology",
+        }
     )
     assert not is_loop_tradable(
-        {"tier": "us_large", "is_active": True, "industry": "Pharmaceuticals", "sector": "Health Care"}
+        {
+            "symbol": "PFE",
+            "tier": "us_large",
+            "is_active": True,
+            "industry": "Pharmaceuticals",
+            "sector": "Health Care",
+        }
     )
     assert not is_loop_tradable(
-        {"tier": "uk", "is_active": True, "industry": "Software", "sector": "Technology"}
+        {
+            "symbol": "MSFT",
+            "tier": "uk",
+            "is_active": True,
+            "industry": "Software",
+            "sector": "Technology",
+        }
+    )
+    assert not is_loop_tradable(
+        {
+            "symbol": "Trading symbol",
+            "tier": "us_nasdaq100",
+            "is_active": True,
+            "industry": "Software",
+            "sector": "Technology",
+        }
     )
 
 

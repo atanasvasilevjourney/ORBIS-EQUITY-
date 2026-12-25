@@ -38,6 +38,16 @@ def fetch_all(
     return all_rows
 
 
+def price_history_cutoff(as_of_date, lookback_bars: int, *, calendar_factor: float = 1.6) -> str:
+    """ISO date string for ``prices_daily.date`` lower bound (weekends/holidays buffer)."""
+    from datetime import date, timedelta
+
+    if not isinstance(as_of_date, date):
+        as_of_date = date.fromisoformat(str(as_of_date)[:10])
+    span = int(lookback_bars * calendar_factor) + 15
+    return (as_of_date - timedelta(days=span)).isoformat()
+
+
 def fetch_prices_since(
     sb: Client,
     cutoff: str,
