@@ -92,23 +92,32 @@ def _fetch_prices_since_symbol_batches(
     all_rows: list[dict] = []
     for i in range(0, len(sym_list), batch_size):
         chunk = sym_list[i : i + batch_size]
-        offset = 0
+        last_symbol: str | None = None
+        last_date: str | None = None
         while True:
-            resp = (
+            query = (
                 sb.table("prices_daily")
                 .select(select)
                 .gte("date", cutoff)
                 .in_("symbol", chunk)
                 .order("symbol")
                 .order("date")
-                .range(offset, offset + page_size - 1)
-                .execute()
+                .limit(page_size)
             )
+            if last_symbol is not None and last_date is not None:
+                sym = _postgrest_quote(last_symbol)
+                date_lit = _postgrest_quote(last_date)
+                query = query.or_(f"symbol.gt.{sym},and(symbol.eq.{sym},date.gt.{date_lit})")
+            resp = query.execute()
             rows = resp.data or []
             all_rows.extend(rows)
             if len(rows) < page_size:
                 break
-            offset += page_size
+            tail = rows[-1]
+            last_symbol = str(tail.get("symbol") or "")
+            last_date = str(tail.get("date") or "")[:10]
+            if not last_symbol or not last_date:
+                break
     return all_rows
 
 
@@ -148,6 +157,46 @@ def _fetch_prices_since_keyset(
             break
 
     return all_rows
+
+
+# Calendar-day buffer so the latest session is found through long weekends/holidays.
+LATEST_CLOSE_LOOKBACK_DAYS = 21
+
+
+def fetch_latest_closes(
+    sb: Client,
+    symbols: list[str] | None = None,
+    *,
+    lookback_days: int = LATEST_CLOSE_LOOKBACK_DAYS,
+) -> dict[str, float]:
+    """Latest adj_close/close per symbol without scanning all of prices_daily.
+
+    Uses a short recent date window plus batched keyset pagination (same as
+    fetch_prices_since), not OFFSET over the full table sorted by date.
+    """
+    from datetime import date, timedelta
+
+    cutoff = (date.today() - timedelta(days=lookback_days)).isoformat()
+    if symbols is None:
+        symbols = fetch_active_symbols(sb)
+    select = "symbol, date, close, adj_close"
+    rows = fetch_prices_since(sb, cutoff, select=select, symbols=symbols)
+    best: dict[str, tuple[str, float]] = {}
+    for r in rows:
+        sym = r.get("symbol")
+        if not sym:
+            continue
+        d = str(r.get("date") or "")[:10]
+        try:
+            c = float(r.get("adj_close") or r.get("close") or 0)
+        except (TypeError, ValueError):
+            continue
+        if c <= 0:
+            continue
+        prior = best.get(sym)
+        if prior is None or d > prior[0]:
+            best[sym] = (d, c)
+    return {s: v[1] for s, v in best.items()}
 
 
 def fetch_active_symbols(sb: Client) -> list[str]:
