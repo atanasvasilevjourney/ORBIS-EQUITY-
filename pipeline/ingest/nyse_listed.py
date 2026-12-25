@@ -51,7 +51,10 @@ def main() -> None:
 
     stocks = fetch_nyse_listed_symbols()
     if not stocks:
-        raise RuntimeError("NYSE listed sync returned zero symbols")
+        logger.error(
+            "NYSE listed sync returned zero symbols — keeping existing universe_members"
+        )
+        return
 
     logger.info("Fetched %d NYSE common stocks from Trader otherlisted.txt", len(stocks))
     sb = create_client(url, key)
