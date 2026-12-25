@@ -19,6 +19,7 @@ from supabase import create_client, Client
 
 from pipeline.config.settings import LSEConfig, SupabaseConfig, UNIVERSE_TIERS
 from pipeline.clients.lse_api import LSEClient
+from pipeline.ingest.listed_ticker import is_valid_listed_ticker, normalize_listed_ticker
 from pipeline.ingest.trader_listed import PROTECTED_UNIVERSE_TIERS
 
 load_dotenv()
@@ -54,8 +55,8 @@ def _scrape_sp_tickers(url: str) -> set[str]:
         # First column typically contains tickers (Symbol column)
         col = df.columns[0]
         for val in df[col]:
-            ticker = str(val).strip().replace(".", "-")
-            if ticker:
+            ticker = normalize_listed_ticker(str(val))
+            if is_valid_listed_ticker(ticker):
                 tickers.add(ticker)
         logger.info("Scraped %d tickers from %s", len(tickers), url)
     except Exception:

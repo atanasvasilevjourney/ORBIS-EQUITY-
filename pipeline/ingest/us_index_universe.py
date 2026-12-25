@@ -19,6 +19,11 @@ import requests
 from dotenv import load_dotenv
 from supabase import create_client
 
+from pipeline.ingest.listed_ticker import (
+    deactivate_invalid_universe_symbol_rows,
+    is_valid_listed_ticker,
+    normalize_listed_ticker,
+)
 from pipeline.universe_filters import is_pharma_stock
 
 load_dotenv()
@@ -39,8 +44,8 @@ def _parse_nasdaq100_api_payload(payload: dict) -> list[dict]:
     rows = payload.get("data", {}).get("data", {}).get("rows") or []
     out: list[dict] = []
     for row in rows:
-        symbol = str(row.get("symbol", "")).strip().replace(".", "-")
-        if not symbol:
+        symbol = normalize_listed_ticker(str(row.get("symbol", "")))
+        if not is_valid_listed_ticker(symbol):
             continue
         out.append(
             {
@@ -87,7 +92,7 @@ def _fetch_nasdaq100_from_api(*, retries: int = 3) -> list[dict]:
 
 def _fetch_nasdaq100_from_wikipedia() -> list[dict]:
     """Fallback when api.nasdaq.com times out or is unavailable."""
-    rows = _scrape_table(NDX100_WIKI_URL)
+    rows = _scrape_table(NDX100_WIKI_URL, min_valid_symbols=90)
     if not rows:
         raise RuntimeError("Wikipedia Nasdaq-100 scrape returned zero symbols")
     logger.info("Fetched %d Nasdaq-100 symbols from Wikipedia fallback", len(rows))
@@ -103,23 +108,19 @@ def _fetch_nasdaq100() -> list[dict]:
         return _fetch_nasdaq100_from_wikipedia()
 
 
-def _scrape_table(url: str, *, user_agent: str = "IskrelEquity-Universe/1.0") -> list[dict]:
-    resp = requests.get(url, timeout=30, headers={"User-Agent": user_agent})
-    resp.raise_for_status()
-    tables = pd.read_html(StringIO(resp.text))
-    if not tables:
-        return []
-    df = tables[0]
+def _rows_from_constituent_df(df: pd.DataFrame) -> list[dict]:
     colmap = {str(c).lower(): c for c in df.columns}
-    sym_col = colmap.get("symbol") or colmap.get("ticker") or df.columns[0]
+    sym_col = colmap.get("symbol") or colmap.get("ticker")
+    if sym_col is None:
+        return []
     name_col = colmap.get("security") or colmap.get("company") or colmap.get("name")
     sector_col = colmap.get("gics sector") or colmap.get("sector")
     industry_col = colmap.get("gics sub-industry") or colmap.get("gics sub industry") or colmap.get("sub-industry")
 
     rows: list[dict] = []
     for _, row in df.iterrows():
-        symbol = str(row.get(sym_col, "")).strip().replace(".", "-")
-        if not symbol or symbol.lower() in {"symbol", "ticker"}:
+        symbol = normalize_listed_ticker(str(row.get(sym_col, "")))
+        if not is_valid_listed_ticker(symbol):
             continue
         rows.append(
             {
@@ -132,8 +133,31 @@ def _scrape_table(url: str, *, user_agent: str = "IskrelEquity-Universe/1.0") ->
     return rows
 
 
+def _scrape_table(
+    url: str,
+    *,
+    user_agent: str = "IskrelEquity-Universe/1.0",
+    min_valid_symbols: int = 1,
+) -> list[dict]:
+    resp = requests.get(url, timeout=30, headers={"User-Agent": user_agent})
+    resp.raise_for_status()
+    tables = pd.read_html(StringIO(resp.text))
+    if not tables:
+        return []
+
+    best: list[dict] = []
+    for df in tables:
+        parsed = _rows_from_constituent_df(df)
+        if len(parsed) > len(best):
+            best = parsed
+
+    if len(best) < min_valid_symbols:
+        return []
+    return best
+
+
 def build_merged_universe() -> tuple[list[dict], dict[str, int]]:
-    sp500 = _scrape_table(SP500_URL)
+    sp500 = _scrape_table(SP500_URL, min_valid_symbols=400)
     ndx = _fetch_nasdaq100()
     sp_syms = {s["symbol"] for s in sp500}
     merged: dict[str, dict] = {}
@@ -178,6 +202,10 @@ def main() -> None:
     if not sb_url or not sb_key:
         raise RuntimeError("SUPABASE_URL and SUPABASE_SERVICE_KEY required")
     sb = create_client(sb_url, sb_key)
+
+    cleaned = deactivate_invalid_universe_symbol_rows(sb)
+    if cleaned:
+        logger.warning("Deactivated %d invalid universe symbols before sync: %s", len(cleaned), cleaned[:8])
 
     now = datetime.now(timezone.utc).isoformat()
     allowed: set[str] = set()

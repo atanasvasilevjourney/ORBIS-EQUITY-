@@ -33,16 +33,24 @@ def _params_hash(params: dict) -> str:
     return hashlib.sha256(blob.encode()).hexdigest()[:16]
 
 
-def _load_bars(sb, symbols: list[str], lookback_days: int = 120) -> dict[str, pd.DataFrame]:
-    from pipeline.utils.supabase import fetch_all
+def _load_bars(
+    sb,
+    symbols: list[str],
+    lookback_days: int = 120,
+    as_of: date | None = None,
+) -> dict[str, pd.DataFrame]:
+    from pipeline.utils.supabase import fetch_prices_since, price_history_cutoff
 
-    rows = fetch_all(
-        sb,
-        "prices_daily",
-        "symbol, date, open, high, low, close, volume",
-        filters=lambda q: q.in_("symbol", symbols),
-        order=("date", False),
-    )
+    as_of = as_of or date.today()
+    sym_set = frozenset(symbols)
+    cutoff = price_history_cutoff(as_of, lookback_days)
+    rows = [
+        r
+        for r in fetch_prices_since(
+            sb, cutoff, select="symbol, date, open, high, low, close, volume"
+        )
+        if r.get("symbol") in sym_set
+    ]
     by_sym: dict[str, list[dict]] = {}
     for r in rows:
         by_sym.setdefault(r["symbol"], []).append(r)
@@ -65,7 +73,7 @@ def run(strategy_id: str, as_of: date, params: dict) -> int:
         .execute()
     ).data or []
     universe = [m["symbol"] for m in members if is_loop_tradable(m)]
-    bars = _load_bars(sb, universe)
+    bars = _load_bars(sb, universe, as_of=as_of)
     universe = [s for s in universe if s in bars]
     signals = fn(universe, bars, as_of, params)
     known_on = as_of

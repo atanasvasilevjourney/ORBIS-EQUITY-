@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import re
 
+from pipeline.ingest.listed_ticker import is_valid_listed_ticker
+
 PHARMA_INDUSTRY_KEYWORDS = (
     "pharmaceutical",
     "biotechnology",
@@ -24,6 +26,9 @@ def is_pharma_stock(row: dict) -> bool:
 def is_loop_tradable(row: dict) -> bool:
     """Active US index name and not pharma."""
     if not row.get("is_active", True):
+        return False
+    sym = row.get("symbol") or ""
+    if not is_valid_listed_ticker(sym):
         return False
     tier = row.get("tier") or ""
     if tier not in {"us_large", "us_nasdaq100"}:
@@ -72,6 +77,8 @@ def is_research_desk_eligible(row: dict) -> bool:
     if not row.get("is_active", True):
         return False
     sym = row.get("symbol") or ""
+    if not is_valid_listed_ticker(sym):
+        return False
     if is_structured_product_symbol(sym):
         return False
     if is_spac_shell_name(row.get("company_name")):
