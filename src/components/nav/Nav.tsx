@@ -15,6 +15,7 @@ const NAV_PRIMARY = [
   { href: "/rotate", label: "ROTATE", title: "Research sleeve" },
   { href: "/quantropy", label: "QUANT", title: "In-sample analytics" },
   { href: "/fundamentals", label: "FUNDAMENTALS", title: "Each input ranked on its own" },
+  { href: "/compounders", label: "COMPOUND", title: "Find Great Stocks quality & valuation" },
 ];
 
 const NAV_MORE = [

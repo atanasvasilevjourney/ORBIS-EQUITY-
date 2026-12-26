@@ -450,6 +450,37 @@ jobs:
           echo "optional desk failures: $failed" >> "$GITHUB_STEP_SUMMARY"
 
   # ---------------------------------------------------------------------------
+  # 5b. Quality & Valuation compute — isolated from compute-signals optional desks
+  # ---------------------------------------------------------------------------
+  compute-quality-valuation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    needs: [ingest-prices, ingest-financial-reports]
+    if: >-
+      always()
+      && needs.ingest-prices.result == 'success'
+      && (needs.ingest-financial-reports.result == 'success'
+          || needs.ingest-financial-reports.result == 'skipped'
+          || needs.ingest-financial-reports.result == 'failure'
+          || needs.ingest-financial-reports.result == 'cancelled')
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: ${{ runner.os }}-pip-${{ hashFiles('pipeline/requirements.txt') }}
+      - run: pip install -r pipeline/requirements.txt
+      - name: Compute quality_valuation_metrics
+        continue-on-error: true
+        run: python -m pipeline.compute.quality_valuation
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+
+  # ---------------------------------------------------------------------------
   # 6. Ingest Earnings + News — runs every weekday
   # ---------------------------------------------------------------------------
   # GDELT rate limits drive ~14 min news fetches for 50 tickers; keep headroom vs job kill.

@@ -1,0 +1,66 @@
+name: Quality Valuation Backfill
+
+on:
+  workflow_dispatch:
+    inputs:
+      universe:
+        description: us_large or all
+        required: true
+        default: us_large
+        type: choice
+        options:
+          - us_large
+          - all
+      max_symbols:
+        description: Cap symbol count (blank = all in universe)
+        required: false
+        type: string
+      skip_prices:
+        description: Skip Yahoo price history backfill
+        required: false
+        default: false
+        type: boolean
+
+jobs:
+  backfill:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: ${{ runner.os }}-pip-${{ hashFiles('pipeline/requirements.txt') }}
+
+      - run: pip install -r pipeline/requirements.txt
+
+      - name: SEC annual history (12 FY)
+        run: |
+          ARGS="--universe ${{ inputs.universe }}"
+          if [ -n "${{ inputs.max_symbols }}" ]; then ARGS="$ARGS --max-symbols ${{ inputs.max_symbols }}"; fi
+          python -m pipeline.ingest.financial_annual_history $ARGS
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          SEC_USER_AGENT: ${{ vars.SEC_USER_AGENT }}
+
+      - name: Yahoo price history (~11Y)
+        if: ${{ inputs.skip_prices != true }}
+        run: |
+          ARGS="--universe ${{ inputs.universe }}"
+          if [ -n "${{ inputs.max_symbols }}" ]; then ARGS="$ARGS --max-symbols ${{ inputs.max_symbols }}"; fi
+          python -m pipeline.ingest.prices_history_backfill $ARGS
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+
+      - name: Compute quality & valuation metrics
+        run: python -m pipeline.compute.quality_valuation
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}

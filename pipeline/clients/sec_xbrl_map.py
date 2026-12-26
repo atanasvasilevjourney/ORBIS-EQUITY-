@@ -37,6 +37,35 @@ F_SCORE_FIELD_TAGS: dict[str, list[str]] = {
         "NetCashProvidedByUsedInOperatingActivities",
         "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations",
     ],
+    "operatingIncome": [
+        "OperatingIncomeLoss",
+        "IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest",
+    ],
+    "interestExpense": [
+        "InterestExpense",
+        "InterestExpenseDebt",
+        "InterestAndDebtExpense",
+    ],
+    "totalEquity": [
+        "StockholdersEquity",
+        "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest",
+    ],
+    "cashAndEquivalents": [
+        "CashAndCashEquivalentsAtCarryingValue",
+        "CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents",
+        "Cash",
+    ],
+    "shortTermDebt": [
+        "ShortTermBorrowings",
+        "DebtCurrent",
+        "LongTermDebtCurrent",
+        "CommercialPaper",
+    ],
+    "capex": [
+        "PaymentsToAcquirePropertyPlantAndEquipment",
+        "PaymentsToAcquireProductiveAssets",
+        "CapitalExpendituresIncurredButNotYetPaid",
+    ],
 }
 
 INCOME_FIELDS = [
@@ -45,14 +74,65 @@ INCOME_FIELDS = [
     "grossProfit",
     "weightedAverageShsOut",
     "weightedAverageShsOutDil",
+    "operatingIncome",
+    "interestExpense",
 ]
 BALANCE_FIELDS = [
     "totalAssets",
     "totalCurrentAssets",
     "totalCurrentLiabilities",
     "longTermDebt",
+    "totalEquity",
+    "cashAndEquivalents",
+    "shortTermDebt",
 ]
-CASHFLOW_FIELDS = ["operatingCashFlow"]
+CASHFLOW_FIELDS = ["operatingCashFlow", "capex"]
+
+# Flat annual-history row keys (quality & valuation module)
+ANNUAL_HISTORY_FIELDS = [
+    "revenue",
+    "netIncome",
+    "operatingIncome",
+    "interestExpense",
+    "totalAssets",
+    "totalEquity",
+    "cashAndEquivalents",
+    "shortTermDebt",
+    "longTermDebt",
+    "operatingCashFlow",
+    "capex",
+]
+
+FIELD_TO_ANNUAL_COLUMN: dict[str, str] = {
+    "revenue": "revenue",
+    "netIncome": "net_income",
+    "operatingIncome": "operating_income",
+    "interestExpense": "interest_expense",
+    "totalAssets": "total_assets",
+    "totalEquity": "total_equity",
+    "cashAndEquivalents": "cash_and_equivalents",
+    "shortTermDebt": "short_term_debt",
+    "longTermDebt": "long_term_debt",
+    "operatingCashFlow": "operating_cash_flow",
+    "capex": "capex",
+}
+
+
+def build_annual_history_row(
+    us_gaap: dict[str, Any],
+    *,
+    end: str,
+    fy: int | None = None,
+) -> dict[str, float | None]:
+    """Merge income/balance/cashflow logical fields for one FY period end."""
+    out: dict[str, float | None] = {}
+    for field in ANNUAL_HISTORY_FIELDS:
+        tags = F_SCORE_FIELD_TAGS.get(field, [])
+        val = _pick_value(us_gaap, tags, end=end, fp="FY", forms=FY_FORMS)
+        if val is None:
+            val = _pick_value(us_gaap, tags, end=end, fp="FY")
+        out[field] = val
+    return out
 
 FY_FORMS = frozenset({"10-K", "20-F", "40-F", "10-K/A"})
 Q_FORMS = frozenset({"10-Q", "10-Q/A"})
