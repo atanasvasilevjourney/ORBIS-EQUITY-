@@ -42,15 +42,16 @@ def _load_bars(
     from pipeline.utils.supabase import fetch_prices_since, price_history_cutoff
 
     as_of = as_of or date.today()
-    sym_set = frozenset(symbols)
     cutoff = price_history_cutoff(as_of, lookback_days)
-    rows = [
-        r
-        for r in fetch_prices_since(
-            sb, cutoff, select="symbol, date, open, high, low, close, volume"
-        )
-        if r.get("symbol") in sym_set
-    ]
+    sym_list = sorted({s for s in symbols if s})
+    if not sym_list:
+        return {}
+    rows = fetch_prices_since(
+        sb,
+        cutoff,
+        select="symbol, date, open, high, low, close, volume",
+        symbols=sym_list,
+    )
     by_sym: dict[str, list[dict]] = {}
     for r in rows:
         by_sym.setdefault(r["symbol"], []).append(r)
