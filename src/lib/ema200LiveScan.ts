@@ -35,6 +35,9 @@ export type LiveFeatureRow = {
   days_above: number | null;
   above60: number | null;
   confirm_reversal: boolean | null;
+  crossover_retest: boolean | null;
+  confirm_quality: boolean | null;
+  ema_structure_state: string | null;
   weekly_above: boolean | null;
   ema200_slope: number | null;
   rvol: number | null;
@@ -177,6 +180,9 @@ function featuresForSymbol(symbol: string, rawBars: Ohlc[]): LiveFeatureRow[] {
       days_above: daysAbove[i],
       above60: above60[i],
       confirm_reversal: confirm,
+      crossover_retest: null,
+      confirm_quality: null,
+      ema_structure_state: null,
       weekly_above: weeklyAboveAtIndex(bars, ema, i),
       ema200_slope: slope,
       rvol,

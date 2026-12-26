@@ -13,6 +13,9 @@ export type Ema200FeatureDbRow = {
   days_above: number | null;
   above60: number | null;
   confirm_reversal: boolean | null;
+  crossover_retest: boolean | null;
+  confirm_quality: boolean | null;
+  ema_structure_state: string | null;
   weekly_above: boolean | null;
   ema200_slope: number | null;
   rvol: number | null;
