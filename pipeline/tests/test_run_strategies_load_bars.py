@@ -35,10 +35,16 @@ def test_load_bars_uses_date_cutoff_not_full_history():
     )
 
     cutoff_calls: list[str] = []
+    symbol_args: list[list[str] | None] = []
 
-    def fake_fetch(_sb, cutoff, select=""):
+    def fake_fetch(_sb, cutoff, select="", symbols=None):
         cutoff_calls.append(cutoff)
-        return [r for r in prices if r["date"] >= cutoff]
+        symbol_args.append(symbols)
+        rows = [r for r in prices if r["date"] >= cutoff]
+        if symbols:
+            want = set(symbols)
+            rows = [r for r in rows if r["symbol"] in want]
+        return rows
 
     with patch("pipeline.utils.supabase.fetch_prices_since", side_effect=fake_fetch):
         with patch(
@@ -48,6 +54,7 @@ def test_load_bars_uses_date_cutoff_not_full_history():
             out = _load_bars(sb, ["AAA", "BBB"], lookback_days=120, as_of=date(2025, 12, 14))
 
     assert cutoff_calls == ["2025-06-01"]
+    assert symbol_args == [["AAA", "BBB"]]
     assert "AAA" in out
     df = out["AAA"]
     assert isinstance(df, pd.DataFrame)

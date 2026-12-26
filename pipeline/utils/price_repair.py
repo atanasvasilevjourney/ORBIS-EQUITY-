@@ -21,8 +21,14 @@ MIN_HISTORY_BARS = int(os.environ.get("PRICE_REPAIR_MIN_BARS", "200"))
 def latest_dates_by_symbol(sb, symbols: list[str] | None = None) -> dict[str, list[str]]:
     """Pull recent dates per symbol (one paginated scan)."""
     cutoff = (date.today() - timedelta(days=420)).isoformat()
-    rows = fetch_prices_since(sb, cutoff, select="symbol,date")
-    want = {s.upper() for s in symbols} if symbols else None
+    sym_list = sorted({s for s in symbols if s}) if symbols else None
+    rows = fetch_prices_since(
+        sb,
+        cutoff,
+        select="symbol,date",
+        symbols=sym_list,
+    )
+    want = {s.upper() for s in sym_list} if sym_list else None
     by: dict[str, list[str]] = {}
     for r in rows:
         sym = (r.get("symbol") or "").strip().upper()
