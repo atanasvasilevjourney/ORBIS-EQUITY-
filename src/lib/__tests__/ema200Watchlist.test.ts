@@ -23,8 +23,20 @@ describe("classifyEma200State", () => {
     expect(classifyEma200State(watchBase)).toBe("WATCH");
   });
 
-  it("accepts CONFIRMED when confirm_reversal set", () => {
-    expect(classifyEma200State({ ...watchBase, confirm_reversal: true })).toBe("CONFIRMED");
+  it("accepts CONFIRMED when quality bundle + reversal", () => {
+    expect(
+      classifyEma200State({
+        ...watchBase,
+        confirm_reversal: true,
+        confirm_quality: true,
+      })
+    ).toBe("CONFIRMED");
+  });
+
+  it("rejects CONFIRMED reversal without quality bundle", () => {
+    expect(classifyEma200State({ ...watchBase, confirm_reversal: true, confirm_quality: false })).toBe(
+      "WATCH"
+    );
   });
 
   it("accepts MA 2026-09-30 ribbon retrace (reference bar)", () => {

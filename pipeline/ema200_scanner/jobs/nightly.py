@@ -114,6 +114,14 @@ def _features_to_rows(symbol: str, feat: pd.DataFrame) -> list[dict]:
                 if pd.notna(row.get("weekly_above"))
                 else None,
                 "regime": row.get("regime"),
+                "crossover_retest": bool(row.get("crossover_retest"))
+                if pd.notna(row.get("crossover_retest"))
+                else None,
+                "confirm_quality": bool(row.get("confirm_quality"))
+                if pd.notna(row.get("confirm_quality"))
+                else None,
+                "ema_structure_state": row.get("ema_structure_state"),
+                "swing_low": _num(row.get("swing_low")),
             }
         )
     return out
@@ -212,13 +220,11 @@ def run_nightly(*, sb: Client | None = None) -> dict:
             if phantom:
                 split_flags[symbol] = phantom[-3:]
 
-            regime_val = None
-            if not regime_lookup.empty:
-                last_idx = ohlcv.index[-1]
-                if last_idx in regime_lookup.index:
-                    regime_val = regime_lookup.loc[last_idx]
-                else:
-                    regime_val = regime_lookup.iloc[-1]
+            regime_aligned = (
+                regime_lookup.reindex(ohlcv.index).ffill()
+                if not regime_lookup.empty
+                else None
+            )
 
             wl = cfg.get("watchlist") or {}
             confirm = cfg.get("confirm") or {}
@@ -228,7 +234,8 @@ def run_nightly(*, sb: Client | None = None) -> dict:
                 atr_period=atr_period,
                 history_min_bars=history_min,
                 slope_lookback=slope_lb,
-                regime=str(regime_val) if regime_val is not None else None,
+                regime_series=regime_aligned,
+                cfg=cfg,
                 above60_min=float(wl.get("above60_min", 0.6)),
                 confirm_touch_tolerance_atr=float(confirm.get("touch_tolerance_atr", 0.25)),
                 confirm_hammer_wick_body=float(confirm.get("hammer_wick_body", 2.0)),

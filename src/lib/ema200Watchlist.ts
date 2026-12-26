@@ -1,6 +1,7 @@
 /** Unified 200 EMA watchlist — keep aligned with pipeline/ema200_scanner/watchlist.py */
 
 import { finiteNumber } from "@/lib/adjustOhlc";
+import { confirmedTrigger, type Ema200EdgeConfirmOpts } from "@/lib/ema200EdgeRules";
 
 export type Ema200WatchlistOpts = {
   shortlistAtr: number;
@@ -42,6 +43,10 @@ export type Ema200FeatureRow = {
   above60?: Ema200Num;
   ema200_slope?: Ema200Num;
   confirm_reversal?: boolean | string | null;
+  crossover_retest?: boolean | string | null;
+  confirm_quality?: boolean | string | null;
+  ema_structure_state?: string | null;
+  swing_low?: Ema200Num;
   weekly_above?: boolean | string | null;
   rvol?: Ema200Num;
   regime?: string | null;
@@ -92,10 +97,11 @@ export function isEma200Watch(row: Ema200FeatureRow, opts: Partial<Ema200Watchli
 
 export function classifyEma200State(
   row: Ema200FeatureRow,
-  opts: Partial<Ema200WatchlistOpts> = {}
+  opts: Partial<Ema200WatchlistOpts> = {},
+  edgeOpts: Partial<Ema200EdgeConfirmOpts> = {}
 ): Ema200WatchState | null {
   if (!isEma200Watch(row, opts)) return null;
-  if (isTruthyFlag(row.confirm_reversal)) return "CONFIRMED";
+  if (confirmedTrigger(row, edgeOpts)) return "CONFIRMED";
   return "WATCH";
 }
 

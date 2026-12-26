@@ -36,6 +36,37 @@ watchlist:
 confirm:
   touch_tolerance_atr: 0.25      # low tests EMA + tolerance (reversal at ribbon)
   hammer_wick_body: 2.0          # hammer lower wick ≥ N × body; engulfing also qualifies
+  require_quality_bundle: true   # CONFIRMED needs volume + 52w basing + (reversal | 5/20 retest)
+  legacy_reversal_only: false    # true = pre-reorg confirm_reversal-only CONFIRMED
+
+crossover:
+  fast_ema: 5
+  slow_ema: 20
+  hold_bars: 3
+  retest_tolerance_atr: 0.35
+  lookback_bars: 60
+
+volume_filter:
+  vol_sma_bars: 20
+  heavy_sell_mult: 1.75
+  heavy_sell_lookback: 15
+  max_heavy_sell_bars: 2
+  extreme_down_vol_mult: 3.0
+  extreme_down_lookback: 5
+
+basing:
+  min_pct_above_52w_low: 0.05
+  low_52w_window: 252
+  swing_low_lookback: 20
+
+ema_bands:
+  fast: 8    # post-breakout markup / surf
+  slow: 21   # pre-breakout base / accumulation
+
+structure:
+  require_bull_regime: true
+  band_tighten_pct: 0.15
+  pullback_vol_ratio: 0.85
 
 filters:
   min_price: 5

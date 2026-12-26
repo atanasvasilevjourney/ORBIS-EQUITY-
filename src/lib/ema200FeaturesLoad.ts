@@ -20,7 +20,7 @@ export type Ema200FeatureDbRow = {
 };
 
 const FEATURE_SELECT =
-  "symbol, bar_date, close, ema200, ema200_high, dist_atr, ribbon_dist_atr, days_above, above60, confirm_reversal, weekly_above, ema200_slope, rvol, regime";
+  "symbol, bar_date, close, ema200, ema200_high, dist_atr, ribbon_dist_atr, days_above, above60, confirm_reversal, crossover_retest, confirm_quality, ema_structure_state, weekly_above, ema200_slope, rvol, regime";
 
 function subtractDays(iso: string, days: number): string {
   const d = new Date(`${iso.slice(0, 10)}T12:00:00Z`);
