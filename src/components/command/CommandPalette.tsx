@@ -38,6 +38,7 @@ const STATIC_ITEMS: PaletteItem[] = [
   { id: "quantropy", label: "Quantropy", hint: "QNT", href: "/quantropy", group: "Navigate" },
   { id: "status", label: "System status", hint: "SYS", href: "/status", group: "Navigate" },
   { id: "trend-band", label: "Trend band pullback", hint: "TB", href: "/trend-band", group: "Navigate" },
+  { id: "strategy-920", label: "9/20 EMA scanner", hint: "920", href: "/strategy-920", group: "Navigate" },
 ];
 
 type SearchHit = { symbol: string; name: string };

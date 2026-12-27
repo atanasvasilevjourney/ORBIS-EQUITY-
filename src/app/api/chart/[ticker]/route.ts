@@ -5,7 +5,7 @@ import { projectSwing } from "@/lib/chartEma";
 import { computeVolatilityStudy } from "@/lib/chartVolatility";
 import { rateLimitAllowed } from "@/lib/rateLimit";
 import { vwapOverlaysForIntraday } from "@/lib/vwap";
-import { cachedYahooJson } from "@/lib/yahooCache";
+import { fetchYahooIntraday } from "@/lib/yahooIntraday";
 import { fetchYahooDaily } from "@/lib/yahooDaily";
 import { resolveTickerAlias } from "@/lib/tickerAlias";
 
@@ -33,44 +33,6 @@ function clampBar(o: number, h: number, l: number, c: number, vol?: number, time
   return { time: time as string | number, open: o, high, low, close: c, volume: vol };
 }
 
-async function yahoo5m(ticker: string): Promise<Candle[]> {
-  const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ticker)}?interval=5m&range=5d&includePrePost=false`;
-  try {
-    const body = await cachedYahooJson(`5m:${ticker}`, 120_000, async () => {
-      const res = await fetch(url, {
-        headers: { "User-Agent": "Mozilla/5.0 IskrelEquity-Terminal" },
-        next: { revalidate: 120 },
-        signal: AbortSignal.timeout(8000),
-      });
-      if (!res.ok) return null;
-      return res.json();
-    });
-    if (!body) return [];
-    const result = body?.chart?.result?.[0];
-    const ts: number[] = result?.timestamp ?? [];
-    const q = result?.indicators?.quote?.[0] ?? {};
-    const out: Candle[] = [];
-    let lastTs = -1;
-    for (let i = 0; i < ts.length; i++) {
-      if (!Number.isInteger(ts[i]) || ts[i] <= lastTs) continue;
-      const bar = clampBar(
-        Number(q.open?.[i]),
-        Number(q.high?.[i]),
-        Number(q.low?.[i]),
-        Number(q.close?.[i]),
-        q.volume?.[i] != null ? Number(q.volume[i]) : undefined,
-        ts[i]
-      );
-      if (!bar) continue;
-      lastTs = ts[i];
-      out.push(bar);
-    }
-    return out;
-  } catch {
-    return [];
-  }
-}
-
 export async function GET(
   req: NextRequest,
   { params }: { params: { ticker: string } }
@@ -88,7 +50,7 @@ export async function GET(
 
   try {
     if (requested === "5m") {
-      const candles = await yahoo5m(ticker);
+      const candles = (await fetchYahooIntraday(ticker, "5m")) as Candle[];
       if (candles.length >= 20) {
         const { session, anchored, anchorLabel } = vwapOverlaysForIntraday(candles);
         return NextResponse.json({

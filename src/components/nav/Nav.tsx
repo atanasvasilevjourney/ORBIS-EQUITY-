@@ -23,6 +23,7 @@ const NAV_MORE = [
   { href: "/skew", label: "SKEW", title: "Research sleeve" },
   { href: "/triangle", label: "TRI", title: "Research sleeve" },
   { href: "/trend-band", label: "BAND", title: "Research — pb_ema band heuristic (not the 200 EMA watchlist)" },
+  { href: "/strategy-920", label: "920", title: "9/20 EMA intraday pullback scanner" },
   { href: "/cash", label: "CASH", title: "Research sleeve" },
   { href: "/class", label: "CLASS", title: "Trend diagnostic class book" },
   { href: "/factors", label: "FACTORS", title: "Factor investing desk" },
