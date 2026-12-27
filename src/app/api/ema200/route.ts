@@ -15,6 +15,7 @@ import { computeEma200FeaturesForSymbols, computeEma200FeaturesLive } from "@/li
 import { fetchRecentEma200Features } from "@/lib/ema200FeaturesLoad";
 import { parseSymbolsQueryParam } from "@/lib/symbolsQuery";
 import { resolveUniverseDesk } from "@/lib/resolveIndexDesk";
+import { structureLabel } from "@/lib/ema200EdgeRules";
 import {
   EMA200_DEFAULTS,
   classifyEma200State,
@@ -39,6 +40,9 @@ type FeatureDbRow = {
   days_above: number | null;
   above60: number | null;
   confirm_reversal: boolean | null;
+  crossover_retest: boolean | null;
+  confirm_quality: boolean | null;
+  ema_structure_state: string | null;
   weekly_above: boolean | null;
   ema200_slope: number | null;
   rvol: number | null;
@@ -115,6 +119,9 @@ function mapRow(
     days_above: r.days_above,
     above60: r.above60,
     confirm_reversal: r.confirm_reversal,
+    crossover_retest: r.crossover_retest,
+    confirm_quality: r.confirm_quality,
+    ema_structure_state: r.ema_structure_state,
     weekly_above: r.weekly_above,
     ema200_slope: r.ema200_slope,
     rvol: r.rvol,
@@ -182,6 +189,8 @@ function mapRow(
     ema200Slope: r.ema200_slope,
     rvol: r.rvol,
     regime: r.regime,
+    emaStructure: r.ema_structure_state,
+    emaStructureLabel: structureLabel(r.ema_structure_state),
     marketCap: f?.market_cap ?? null,
     price: f?.price ?? r.close,
     tradingViewUrl: tradingViewUrl(r.symbol),

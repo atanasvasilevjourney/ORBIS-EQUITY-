@@ -4,6 +4,7 @@ from __future__ import annotations
 from typing import Any
 
 from pipeline.ema200_scanner.config.loader import load_config
+from pipeline.ema200_scanner.rules.thresholds import edge_rule_thresholds
 
 
 def watchlist_thresholds(cfg: dict[str, Any] | None = None) -> dict[str, float | int | bool]:
@@ -79,12 +80,30 @@ def weekly_context(row: dict[str, Any]) -> str | None:
     return None
 
 
+def _truthy(v: Any) -> bool:
+    return v in (True, "t", "true", 1, "1")
+
+
+def _confirmed_trigger(row: dict[str, Any], edge: dict[str, Any]) -> bool:
+    reversal = _truthy(row.get("confirm_reversal"))
+    crossover = _truthy(row.get("crossover_retest"))
+    if edge.get("legacy_reversal_confirmed"):
+        return reversal
+    if not edge.get("require_quality_bundle"):
+        return reversal or crossover
+    quality = _truthy(row.get("confirm_quality"))
+    if not quality:
+        return False
+    return reversal or crossover
+
+
 def classify_setup(row: dict[str, Any], *, cfg: dict[str, Any] | None = None) -> str | None:
     """Return WATCH | CONFIRMED if on the unified watchlist, else None."""
     th = watchlist_thresholds(cfg)
     if not _is_watch(row, th):
         return None
-    if row.get("confirm_reversal") in (True, "t", "true", 1, "1"):
+    edge = edge_rule_thresholds(cfg)
+    if _confirmed_trigger(row, edge):
         return "CONFIRMED"
     return "WATCH"
 
@@ -108,5 +127,9 @@ def row_for_display(row: dict[str, Any], setup: str) -> dict[str, Any]:
         "ema200_slope": row.get("ema200_slope"),
         "rvol": row.get("rvol"),
         "regime": row.get("regime"),
+        "ema_structure_state": row.get("ema_structure_state"),
+        "confirm_quality": row.get("confirm_quality"),
+        "crossover_retest": row.get("crossover_retest"),
+        "swing_low": row.get("swing_low"),
         "tradingview_url": f"https://www.tradingview.com/chart/?symbol={tv}",
     }

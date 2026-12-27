@@ -77,7 +77,7 @@ export default function Ema200WatchlistPage() {
         title={isFocusActive ? "MY WATCHLIST · 200 EMA" : "200 EMA WATCHLIST"}
         description={
           isFocusActive
-            ? "Your list scanned against one rule set: WATCH when price is at the daily 200 EMA ribbon with trend context; CONFIRMED (experimental) adds a reversal candle at the EMA. Weekly 200 EMA is context only."
+            ? "Your list scanned against one rule set: WATCH at the 200 EMA ribbon with trend context; CONFIRMED adds quality filters (5/20 retest or reversal, volume exhaustion, 52w basing) plus 8/21 EMA structure badges when SPY regime is bull. Weekly 200 EMA is context only."
             : `Index desk ${deskLabel}. One discretionary scan — not a separate pullback or ATR retracement strategy. WATCH ≤${data?.shortlistAtr ?? 1.5} ATR to the double EMA200 ribbon.`
         }
         source="SP500 ∪ NDX-100 + supplements · EOD"

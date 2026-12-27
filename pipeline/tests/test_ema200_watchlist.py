@@ -22,8 +22,17 @@ def test_watch_passes():
     assert classify_setup(_watch_row()) == "WATCH"
 
 
-def test_confirmed_passes():
-    assert classify_setup(_watch_row(confirm_reversal=True)) == "CONFIRMED"
+def test_confirmed_passes_with_quality_bundle():
+    assert (
+        classify_setup(
+            _watch_row(confirm_reversal=True, confirm_quality=True, crossover_retest=False)
+        )
+        == "CONFIRMED"
+    )
+
+
+def test_confirmed_rejects_reversal_without_quality():
+    assert classify_setup(_watch_row(confirm_reversal=True, confirm_quality=False)) == "WATCH"
 
 
 def test_far_from_ema_rejected():

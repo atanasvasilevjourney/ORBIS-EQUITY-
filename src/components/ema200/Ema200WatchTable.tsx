@@ -22,6 +22,8 @@ export type Ema200TableRow = {
   ema200Slope: number | null;
   rvol: number | null;
   regime: string | null;
+  emaStructure?: string | null;
+  emaStructureLabel?: string | null;
   tradingViewUrl: string;
 };
 
@@ -85,6 +87,7 @@ export function Ema200WatchTable({ rows, emptyDetail }: { rows: Ema200TableRow[]
           <tr className="text-[10px] text-[var(--text-muted)] tracking-widest border-b border-[var(--panel-border)] bg-[var(--panel-header)]">
             <th className="text-left px-3 py-2">TICKER</th>
             <th className="text-left px-3 py-2">STATE</th>
+            <th className="text-left px-3 py-2">STRUCTURE</th>
             <th className="text-left px-3 py-2">WK 200</th>
             <th className="text-left px-3 py-2">INDEX</th>
             <th className="text-right px-3 py-2">RIBBON ATR</th>
@@ -116,6 +119,9 @@ export function Ema200WatchTable({ rows, emptyDetail }: { rows: Ema200TableRow[]
               </td>
               <td className="px-3 py-2">
                 <StateBadge state={r.state ?? r.setup ?? undefined} />
+              </td>
+              <td className="px-3 py-2 text-[10px] text-[var(--text-secondary)] max-w-[100px]">
+                {r.emaStructureLabel ?? "—"}
               </td>
               <td className="px-3 py-2">
                 <WeeklyBadge ctx={r.weeklyContext} />
