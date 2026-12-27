@@ -53,14 +53,40 @@ def _median(vals: list[float]) -> float | None:
     return float(statistics.median(vals))
 
 
+def _fiscal_year_label(row: dict) -> str:
+    fy = row.get("fiscal_year")
+    if fy is not None:
+        return str(int(fy))
+    end = str(row.get("fiscal_year_end") or "")[:10]
+    return end[:4] if end else ""
+
+
+def normalize_annual_history(history: list[dict]) -> list[dict]:
+    """One canonical row per fiscal year, sorted oldest → newest."""
+    by_fy: dict[int, dict] = {}
+    for row in history:
+        fy = row.get("fiscal_year")
+        if fy is None:
+            end = str(row.get("fiscal_year_end") or "")[:10]
+            fy = int(end[:4]) if len(end) >= 4 else None
+        if fy is None:
+            continue
+        fy_int = int(fy)
+        prev = by_fy.get(fy_int)
+        if prev is None or str(row.get("fiscal_year_end") or "") > str(
+            prev.get("fiscal_year_end") or ""
+        ):
+            by_fy[fy_int] = row
+    return [by_fy[k] for k in sorted(by_fy)]
+
+
 def _history_bars(rows: list[dict], key: str) -> list[dict]:
     out = []
     for r in rows:
         v = r.get(key)
         if v is None:
             continue
-        fy = r.get("fiscal_year_end") or r.get("fiscal_year")
-        out.append({"year": str(fy)[:4] if fy else "", "value": float(v)})
+        out.append({"year": _fiscal_year_label(r), "value": float(v)})
     return out
 
 
@@ -83,7 +109,7 @@ def compute_symbol_metrics(
     tier: str | None,
     price_closes: dict[int, list[float]],
 ) -> dict[str, Any]:
-    hist = sorted(history, key=lambda r: str(r.get("fiscal_year_end") or ""))
+    hist = normalize_annual_history(history)
     years = len(hist)
     sufficient = years >= MIN_HISTORY_YEARS
     financial = is_financial_sector(sector, industry)
@@ -194,7 +220,12 @@ def compute_symbol_metrics(
         "fcf_margin_latest": fcf_margin_latest,
         "fcf_margin_median_10y": _median(fcf_margins) if sufficient else None,
         "history_fcf_margin_10y": [
-            {"year": str(r.get("fiscal_year_end", ""))[:4], "value": (float(r["free_cash_flow"]) / float(r["revenue"])) if r.get("revenue") and r.get("free_cash_flow") is not None and r["revenue"] > 0 else None}
+            {
+                "year": _fiscal_year_label(r),
+                "value": (float(r["free_cash_flow"]) / float(r["revenue"]))
+                if r.get("revenue") and r.get("free_cash_flow") is not None and r["revenue"] > 0
+                else None,
+            }
             for r in ten
         ]
         if sufficient
@@ -232,7 +263,7 @@ def compute_symbol_metrics(
         roic_hist = []
         for r in ten:
             rv = compute_roic(r.get("operating_income"), r.get("total_assets"), r.get("total_equity"))
-            roic_hist.append({"year": str(r.get("fiscal_year_end", ""))[:4], "value": rv})
+            roic_hist.append({"year": _fiscal_year_label(r), "value": rv})
         row["history_roic_10y"] = roic_hist
 
     return row

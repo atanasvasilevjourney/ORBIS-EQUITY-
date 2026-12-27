@@ -79,7 +79,11 @@ def resolve_symbol_list(
     return sym_list
 
 
-def upsert_rows(sb: Client, rows: list[dict]) -> int:
+def replace_symbol_rows(sb: Client, symbol: str, rows: list[dict]) -> int:
+    """Replace all annual history for ``symbol`` (drops stale quarterly/mislabeled rows)."""
+    sb.table("financial_annual_history").delete().eq("symbol", symbol).execute()
+    if not rows:
+        return 0
     n = 0
     for i in range(0, len(rows), BATCH_UPSERT):
         batch = rows[i : i + BATCH_UPSERT]
@@ -97,7 +101,7 @@ def run_backfill(
     max_fy: int = DEFAULT_MAX_FY,
 ) -> tuple[int, int, int]:
     index = load_company_tickers()
-    all_rows: list[dict] = []
+    upserted = 0
     ok = skip = fail = 0
     for sym in symbols:
         cik = resolve_cik(sym, index)
@@ -110,13 +114,12 @@ def run_backfill(
             if not rows:
                 skip += 1
                 continue
-            all_rows.extend(rows)
+            upserted += replace_symbol_rows(sb, sym, rows)
             ok += 1
         except Exception:
             logger.warning("SEC annual history failed for %s", sym, exc_info=True)
             fail += 1
-    upserted = upsert_rows(sb, all_rows) if all_rows else 0
-    return ok, skip, upserted if all_rows else 0
+    return ok, skip, upserted
 
 
 def main() -> None:
