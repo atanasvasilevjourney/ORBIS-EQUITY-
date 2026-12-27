@@ -218,7 +218,7 @@ export function ChartPane({
   ) : null;
 
   return (
-    <div className="flex flex-col h-full min-h-0">
+    <div className={`flex h-full min-h-0 flex-col ${fill ? "flex-1" : ""}`}>
       {!embedded && (
         <div className="flex flex-wrap items-center gap-2 px-3 py-2 border-b border-[var(--border)] bg-[var(--surface-alt)] shrink-0">
           <Link href={`/ticker/${encodeURIComponent(symbol)}?swing=1`} className="font-terminal font-bold text-[var(--accent-info)] hover:underline">
@@ -242,7 +242,7 @@ export function ChartPane({
         </div>
       )}
       {chart && last && (
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-[11px] font-terminal text-[var(--text-secondary)]">
+        <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1 text-[11px] font-terminal text-[var(--text-secondary)]">
           <span>{chart.interval === "1d" ? (chart.basis === "raw" ? "Raw daily" : "Adjusted daily") : "5m · UTC axis"} · {chart.source} · {date}
             {typeof last.time === "number" && ` ${new Date(last.time * 1000).toISOString().slice(11, 16)} UTC`}
           </span>
@@ -276,8 +276,8 @@ export function ChartPane({
       <div className="flex flex-1 min-h-0 flex-col overflow-hidden bg-[var(--card-bg)]">
         {loading && !chart?.candles?.length ? (
           <div
-            className="flex items-center justify-center text-xs font-terminal text-[var(--text-muted)] h-full"
-            style={height != null ? { minHeight: mainChartHeight } : { minHeight: 320 }}
+            className="flex h-full min-h-0 items-center justify-center text-xs font-terminal text-[var(--text-muted)]"
+            style={fill ? { minHeight: 0 } : { minHeight: mainChartHeight }}
           >
             Loading chart…
           </div>
@@ -292,7 +292,7 @@ export function ChartPane({
             <div
               ref={mainChartRef}
               className="min-h-0 min-w-0 flex-1"
-              style={fill ? { height: "100%", minHeight: 0 } : { height: mainChartHeight }}
+              style={fill ? { minHeight: 0 } : { height: mainChartHeight }}
             >
               <TradingChart
                 candles={chart?.candles ?? []}
@@ -308,6 +308,7 @@ export function ChartPane({
                 segments={segments}
                 levels={warning || stale ? [] : overlayLevels}
                 height={mainChartHeight}
+                fill={fill}
                 onCrosshairBar={showQuoteStrip ? setCrosshair : undefined}
               />
             </div>

@@ -59,13 +59,13 @@ export default function ChartPage() {
     </Fragment>
   ));
   return (
-    <div className="grid items-start gap-4 pt-4 lg:grid-cols-[188px_minmax(0,1fr)]">
-      <aside className="hidden lg:block sticky top-20 border-r border-[var(--border)] pr-3">
+    <div className="chart-terminal grid min-h-0 flex-1 items-stretch gap-3 pt-2 lg:h-[calc(100dvh-6.75rem)] lg:max-h-[calc(100dvh-6.75rem)] lg:grid-cols-[188px_minmax(0,1fr)] lg:gap-4">
+      <aside className="hidden h-full min-h-0 overflow-y-auto border-r border-[var(--border)] pr-3 lg:block">
         <div className="pl-3 font-display font-semibold text-lg">Charting Engine</div>
         {links}
       </aside>
-      <section className="min-w-0 space-y-3">
-        <div className="flex items-center justify-between gap-2">
+      <section className="flex h-full min-h-0 min-w-0 flex-col gap-2">
+        <div className="flex shrink-0 items-center justify-between gap-2">
           <h1 className="font-display text-xl font-semibold tracking-tight sm:text-2xl">{active.label}</h1>
           <span className="hidden lg:inline text-xs text-[var(--text-secondary)]">Research &amp; paper trading only</span>
         </div>
@@ -81,7 +81,9 @@ export default function ChartPage() {
           </div>
           {links}
         </dialog>
-        <Source key={active.id} id={active.id} />
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+          <Source key={active.id} id={active.id} />
+        </div>
       </section>
     </div>
   );

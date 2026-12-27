@@ -118,6 +118,16 @@ test("screener desk layout: split, list, fullscreen chart", async ({ page }) => 
   await expect(page.getByText("Esc · SPLIT to restore")).toBeVisible();
   const chartPane = page.locator(".tv-lightweight-charts").first();
   await expect(chartPane).toBeVisible({ timeout: 15_000 });
+  const overlayHint = page.getByText("Esc · SPLIT to restore");
+  const [chartBox, hintBox, viewport] = await Promise.all([
+    chartPane.boundingBox(),
+    overlayHint.boundingBox(),
+    page.viewportSize(),
+  ]);
+  expect(hintBox).not.toBeNull();
+  expect(hintBox!.y).toBeLessThan(56);
+  expect(chartBox).not.toBeNull();
+  expect(chartBox!.height).toBeGreaterThan((viewport?.height ?? 720) * 0.55);
 
   await page.keyboard.press("Escape");
   await expect(page.getByText("Esc · SPLIT to restore")).toHaveCount(0);

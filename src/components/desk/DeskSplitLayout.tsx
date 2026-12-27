@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import { createPortal } from "react-dom";
 
 export type DeskLayoutMode = "split" | "chart" | "list";
 
@@ -15,6 +16,8 @@ type Props = {
   toolbarExtra?: React.ReactNode;
   /** Height of the split workspace (list + chart scroll inside). */
   workspaceMinHeight?: number;
+  /** Stretch to the parent instead of a dvh clamp (charting engine terminal). */
+  fillParent?: boolean;
   /** thinkorswim-style layout button labels */
   variant?: "default" | "tos";
 };
@@ -57,6 +60,7 @@ export function DeskSplitLayout({
   compact = false,
   toolbarExtra,
   workspaceMinHeight = 560,
+  fillParent = false,
   variant = "default",
 }: Props) {
   const splitLabel = variant === "tos" ? "FLEX" : "SPLIT";
@@ -104,17 +108,21 @@ export function DeskSplitLayout({
 
   if (mode === "chart") {
     const mobileImmersive = compact;
-    return (
+    const overlay = (
       <div
         className={
           mobileImmersive
-            ? "fixed inset-0 z-[90] flex flex-col bg-[var(--surface)]"
-            : "fixed inset-0 z-[80] flex flex-col bg-[var(--surface)]"
+            ? "fixed inset-0 z-[90] flex h-dvh w-screen flex-col bg-[var(--surface)]"
+            : "fixed inset-0 z-[80] flex h-dvh w-screen flex-col bg-[var(--surface)]"
         }
       >
         {toolbar}
-        <div className={`flex-1 min-h-0 flex flex-col ${mobileImmersive ? "p-1 pb-[max(0.25rem,env(safe-area-inset-bottom))]" : "p-2"}`}>
-          {chart}
+        <div
+          className={`flex min-h-0 flex-1 flex-col ${
+            mobileImmersive ? "p-1 pb-[max(0.25rem,env(safe-area-inset-bottom))]" : "p-0"
+          }`}
+        >
+          <div className="flex min-h-0 flex-1 flex-col">{chart}</div>
         </div>
         {mobileImmersive && (
           <p className="pointer-events-none shrink-0 px-3 py-1 text-center text-[10px] font-terminal text-[var(--text-muted)]">
@@ -123,6 +131,7 @@ export function DeskSplitLayout({
         )}
       </div>
     );
+    return typeof document === "undefined" ? overlay : createPortal(overlay, document.body);
   }
 
   if (mode === "list") {
@@ -139,8 +148,14 @@ export function DeskSplitLayout({
 
   return (
     <div
-      className="rounded-xl overflow-hidden border border-[var(--border)] bg-[var(--card-bg)] flex flex-col min-h-0"
-      style={{ height: `clamp(${workspaceMinHeight}px, 65dvh, 850px)` }}
+      className={`rounded-xl overflow-hidden border border-[var(--border)] bg-[var(--card-bg)] flex flex-col min-h-0 ${
+        fillParent ? "h-full min-h-0 flex-1" : ""
+      }`}
+      style={
+        fillParent
+          ? undefined
+          : { height: `clamp(${workspaceMinHeight}px, calc(100dvh - 12rem), calc(100dvh - 8.5rem))` }
+      }
     >
       {toolbar}
       <div

@@ -293,16 +293,18 @@ export default function TrianglePage() {
           </div>
         }
         chart={
-          <ChartPane
-            symbol={row?.symbol ?? null}
-            companyName={row?.companyName}
-            interval="1d"
-            fill={layoutMode === "chart"}
-            height={layoutMode === "chart" ? undefined : 520}
-            segments={segments}
-            levels={levels}
-            toolbarExtra={patternMeta}
-          />
+          <div className="flex h-full min-h-0 flex-1 flex-col">
+            <ChartPane
+              symbol={row?.symbol ?? null}
+              companyName={row?.companyName}
+              interval="1d"
+              fill={layoutMode === "chart"}
+              height={layoutMode === "chart" ? undefined : 520}
+              segments={segments}
+              levels={levels}
+              toolbarExtra={patternMeta}
+            />
+          </div>
         }
       />
     </div>

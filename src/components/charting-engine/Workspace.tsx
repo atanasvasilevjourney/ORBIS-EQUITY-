@@ -149,9 +149,9 @@ export function Workspace<R extends EngineRow>({
 
   const outdated = stale || isEodStale(asOf);
   return (
-    <>
+    <div className="flex min-h-0 flex-1 flex-col gap-2">
       {filters}
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-terminal text-[11px] text-[var(--text-secondary)]">
+      <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 font-terminal text-[11px] text-[var(--text-secondary)]">
         {!loading && !error && <>
           <span>
             {rows.length} results{selected && ` · selected ${selected.symbol}`}
@@ -178,18 +178,18 @@ export function Workspace<R extends EngineRow>({
         </div>
       ) : (
         <>
-          <div ref={layout} className="scroll-mt-16">
+          <div ref={layout} className="flex min-h-0 flex-1 flex-col scroll-mt-16">
           <DeskSplitLayout
             mode={mode} compact={compact} onModeChange={onModeChange}
             listTitle={listTitle}
             chartTitle={interval === "5m" ? "CHART · INTRADAY" : "CHART · DAILY"}
-            variant={tos ? "tos" : "default"} workspaceMinHeight={510}
+            variant={tos ? "tos" : "default"} workspaceMinHeight={510} fillParent
             toolbarExtra={compact && <span className="ml-auto text-xs text-[var(--text-secondary)]">{selected.symbol} · Paper only</span>}
             list={table?.(selected.id, select, mode === "list" && !compact) ??
               <SymbolList rows={rows} selected={selected.id} select={select} />}
             chart={
-              <div className="flex flex-col h-full min-h-0">
-                <div className="flex-1 min-h-0">
+              <div className="flex h-full min-h-0 flex-1 flex-col">
+                <div className="flex min-h-0 flex-1 flex-col">
                   <ChartPane
                     key={mode === "chart" && compact ? "immersive" : "embedded"}
                     symbol={selected.symbol} companyName={selected.companyName} fill
@@ -212,9 +212,18 @@ export function Workspace<R extends EngineRow>({
             }
           />
           </div>
-          {mode !== "list" && !(compact && mode === "chart") && detail?.(selected)}
+          {mode === "split" && detail && (
+            <details className="shrink-0 rounded-lg border border-[var(--border)] bg-[var(--card-bg)]">
+              <summary className="cursor-pointer px-3 py-1.5 text-[10px] font-terminal tracking-widest text-[var(--text-muted)]">
+                SETUP DETAIL
+              </summary>
+              <div className="max-h-[min(9rem,22vh)] overflow-auto border-t border-[var(--border)] p-3">
+                {detail(selected)}
+              </div>
+            </details>
+          )}
         </>
       )}
-    </>
+    </div>
   );
 }
