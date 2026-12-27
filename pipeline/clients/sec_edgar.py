@@ -166,6 +166,45 @@ def _append_period_rows(
         rows.append({**base, "report_type": report_type, "data": data})
 
 
+def companyfacts_to_annual_history_rows(
+    symbol: str,
+    facts: dict,
+    *,
+    cik: int | None = None,
+    max_fy: int = 12,
+) -> list[dict]:
+    """Normalized FY rows for ``financial_annual_history`` (not JSONB blobs)."""
+    from pipeline.clients.sec_xbrl_map import FIELD_TO_ANNUAL_COLUMN, build_annual_history_row
+
+    us_gaap = (facts.get("facts") or {}).get("us-gaap") or {}
+    if not us_gaap:
+        return []
+    entity_cik = cik or facts.get("cik")
+    rows: list[dict] = []
+    for per in list_fy_period_ends(us_gaap, max_periods=max_fy):
+        end = per["end"]
+        metrics = build_annual_history_row(us_gaap, end=end, fy=per.get("fy"))
+        ocf = metrics.get("operatingCashFlow")
+        capex = metrics.get("capex")
+        fcf: float | None = None
+        if ocf is not None and capex is not None:
+            # SEC capex is typically reported as positive cash outflow
+            fcf = float(ocf) - abs(float(capex))
+        row: dict = {
+            "symbol": symbol,
+            "fiscal_year_end": end,
+            "fiscal_year": int(per["fy"]) if per.get("fy") is not None else int(end[:4]),
+            "reported_currency": "USD",
+            "source": "sec",
+            "filing_date": (per.get("filed") or "")[:10] or None,
+            "free_cash_flow": fcf,
+        }
+        for src_key, col in FIELD_TO_ANNUAL_COLUMN.items():
+            row[col] = metrics.get(src_key)
+        rows.append(row)
+    return rows
+
+
 def companyfacts_to_report_rows(
     symbol: str,
     facts: dict,
@@ -263,10 +302,12 @@ def _fetch_sec_symbol_rows(
 def fetch_sec_financials_batch(
     symbols: list[str],
     *,
-    max_fy: int = 3,
+    max_fy: int | None = None,
     max_quarters: int = 8,
     ticker_index: dict[str, int] | None = None,
 ) -> SecFinancialsBatchResult:
+    if max_fy is None:
+        max_fy = int(os.getenv("SEC_MAX_FY", "3"))
     if not symbols:
         return SecFinancialsBatchResult([], 0, 0, 0, 0, 0, 0, {})
 
