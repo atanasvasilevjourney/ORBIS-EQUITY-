@@ -193,7 +193,7 @@ def companyfacts_to_annual_history_rows(
         row: dict = {
             "symbol": symbol,
             "fiscal_year_end": end,
-            "fiscal_year": int(per["fy"]) if per.get("fy") is not None else int(end[:4]),
+            "fiscal_year": int(per["fy"]),
             "reported_currency": "USD",
             "source": "sec",
             "filing_date": (per.get("filed") or "")[:10] or None,

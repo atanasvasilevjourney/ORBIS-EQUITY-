@@ -1,7 +1,12 @@
 """us-gaap tag fallbacks mapped to Orbis ``financial_reports.data`` keys (F-Score)."""
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any
+
+# Flow facts in 10-K comparative columns may use fp=FY for quarterly/YTD periods.
+MIN_ANNUAL_DURATION_DAYS = 300
+MAX_ANNUAL_DURATION_DAYS = 400
 
 # Each logical field: ordered XBRL tag candidates (first present wins per fiscal period).
 F_SCORE_FIELD_TAGS: dict[str, list[str]] = {
@@ -117,6 +122,42 @@ FIELD_TO_ANNUAL_COLUMN: dict[str, str] = {
     "capex": "capex",
 }
 
+FY_FORMS = frozenset({"10-K", "20-F", "40-F", "10-K/A"})
+Q_FORMS = frozenset({"10-Q", "10-Q/A"})
+
+
+def period_duration_days(pt: dict[str, Any]) -> int | None:
+    """Inclusive period length when ``start`` and ``end`` are present."""
+    start = pt.get("start")
+    end = pt.get("end")
+    if not start or not end:
+        return None
+    try:
+        d0 = datetime.strptime(str(start)[:10], "%Y-%m-%d")
+        d1 = datetime.strptime(str(end)[:10], "%Y-%m-%d")
+    except ValueError:
+        return None
+    days = (d1 - d0).days + 1
+    return days if days > 0 else None
+
+
+def fiscal_year_from_period_end(end: str) -> int:
+    """Fiscal year label from the period end date (not the filing ``fy`` field)."""
+    return int(str(end)[:4])
+
+
+def is_true_annual_flow_fact(pt: dict[str, Any]) -> bool:
+    """Full-year flow fact from an annual report (excludes 10-K comparative quarters)."""
+    if pt.get("fp") != "FY":
+        return False
+    form = pt.get("form") or ""
+    if form not in FY_FORMS and not form.startswith("10-K"):
+        return False
+    days = period_duration_days(pt)
+    if days is None:
+        return False
+    return MIN_ANNUAL_DURATION_DAYS <= days <= MAX_ANNUAL_DURATION_DAYS
+
 
 def build_annual_history_row(
     us_gaap: dict[str, Any],
@@ -125,17 +166,38 @@ def build_annual_history_row(
     fy: int | None = None,
 ) -> dict[str, float | None]:
     """Merge income/balance/cashflow logical fields for one FY period end."""
+    duration_fields = frozenset(
+        {
+            "revenue",
+            "netIncome",
+            "operatingIncome",
+            "interestExpense",
+            "operatingCashFlow",
+            "capex",
+        }
+    )
     out: dict[str, float | None] = {}
     for field in ANNUAL_HISTORY_FIELDS:
         tags = F_SCORE_FIELD_TAGS.get(field, [])
-        val = _pick_value(us_gaap, tags, end=end, fp="FY", forms=FY_FORMS)
+        require_annual = field in duration_fields
+        val = _pick_value(
+            us_gaap,
+            tags,
+            end=end,
+            fp="FY",
+            forms=FY_FORMS,
+            require_annual_duration=require_annual,
+        )
         if val is None:
-            val = _pick_value(us_gaap, tags, end=end, fp="FY")
+            val = _pick_value(
+                us_gaap,
+                tags,
+                end=end,
+                fp="FY",
+                require_annual_duration=require_annual,
+            )
         out[field] = val
     return out
-
-FY_FORMS = frozenset({"10-K", "20-F", "40-F", "10-K/A"})
-Q_FORMS = frozenset({"10-Q", "10-Q/A"})
 
 
 def _first_unit_series(tag_blob: dict[str, Any]) -> list[dict]:
@@ -155,7 +217,9 @@ def _pick_value(
     end: str,
     fp: str | None = None,
     forms: frozenset[str] | None = None,
+    require_annual_duration: bool = False,
 ) -> float | None:
+    best: tuple[str, float] | None = None
     for tag in tag_names:
         blob = us_gaap.get(tag)
         if not blob:
@@ -167,17 +231,27 @@ def _pick_value(
                 continue
             if forms is not None and pt.get("form") not in forms:
                 continue
-            val = pt.get("val")
-            if val is not None:
-                try:
-                    return float(val)
-                except (TypeError, ValueError):
+            if require_annual_duration:
+                days = period_duration_days(pt)
+                if days is None or not (
+                    MIN_ANNUAL_DURATION_DAYS <= days <= MAX_ANNUAL_DURATION_DAYS
+                ):
                     continue
-    return None
+            val = pt.get("val")
+            if val is None:
+                continue
+            try:
+                fval = float(val)
+            except (TypeError, ValueError):
+                continue
+            filed = str(pt.get("filed") or "")
+            if best is None or filed > best[0]:
+                best = (filed, fval)
+    return best[1] if best is not None else None
 
 
 def list_fy_period_ends(us_gaap: dict[str, Any], *, max_periods: int = 3) -> list[dict]:
-    """Distinct annual FY period ends (10-K / 20-F), newest first."""
+    """Distinct full-year FY period ends (10-K / 20-F), newest first."""
     anchors = F_SCORE_FIELD_TAGS["netIncome"] + F_SCORE_FIELD_TAGS["revenue"]
     seen: dict[str, dict] = {}
     for tag in anchors:
@@ -185,10 +259,7 @@ def list_fy_period_ends(us_gaap: dict[str, Any], *, max_periods: int = 3) -> lis
         if not blob:
             continue
         for pt in _first_unit_series(blob):
-            if pt.get("fp") != "FY":
-                continue
-            form = pt.get("form") or ""
-            if form not in FY_FORMS and not form.startswith("10-K"):
+            if not is_true_annual_flow_fact(pt):
                 continue
             end = pt.get("end")
             if not end:
@@ -199,11 +270,17 @@ def list_fy_period_ends(us_gaap: dict[str, Any], *, max_periods: int = 3) -> lis
             if prev is None or filed > prev.get("filed", ""):
                 seen[key] = {
                     "end": key,
-                    "fy": pt.get("fy"),
+                    "fy": fiscal_year_from_period_end(key),
                     "filed": filed,
-                    "form": form,
+                    "form": pt.get("form") or "",
                 }
-    periods = sorted(seen.values(), key=lambda p: p["end"], reverse=True)
+    by_fiscal_year: dict[int, dict] = {}
+    for per in seen.values():
+        fy = int(per["fy"])
+        prev = by_fiscal_year.get(fy)
+        if prev is None or per["end"] > prev["end"]:
+            by_fiscal_year[fy] = per
+    periods = sorted(by_fiscal_year.values(), key=lambda p: p["end"], reverse=True)
     return periods[:max_periods]
 
 
