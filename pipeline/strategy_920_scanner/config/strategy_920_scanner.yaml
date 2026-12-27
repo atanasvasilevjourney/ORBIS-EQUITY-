@@ -1,0 +1,29 @@
+# 9/20 EMA trend continuation — 2m preferred, 5m fallback (Yahoo).
+ema_fast: 9
+ema_slow: 20
+interval_primary: "2m"
+interval_fallback: "5m"
+
+pullback:
+  min_trend_bars: 8
+  min_trend_alignment: 0.62
+  min_advance_pct: 0.35
+  ema20_touch_tol_pct: 0.18
+  vwap_confluence_pct: 0.25
+  max_consolidation_bars: 10
+  consolidation_range_pct: 0.22
+
+universe:
+  default_symbols:
+    - SPY
+    - QQQ
+    - NVDA
+    - TSLA
+    - AMD
+    - AAPL
+    - MSFT
+    - META
+    - AMZN
+    - GOOGL
+    - PLTR
+  max_symbols: 48

@@ -1,0 +1,1 @@
+"""9/20 EMA intraday pullback scanner (room-style trend continuation)."""
