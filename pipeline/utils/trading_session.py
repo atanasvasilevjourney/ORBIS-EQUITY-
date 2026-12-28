@@ -4,6 +4,8 @@ from __future__ import annotations
 from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
+from pipeline.utils.nyse_calendar import is_nyse_trading_day
+
 NY = ZoneInfo("America/New_York")
 SESSION_CLOSE = time(16, 0)
 
@@ -13,36 +15,37 @@ def ny_calendar_date(now: datetime | None = None) -> date:
     return now.date()
 
 
-def _is_weekday(d: date) -> bool:
-    return d.weekday() < 5
-
-
-def weekdays_strictly_between(start: date, end: date) -> int:
-    """Weekdays with start < day < end."""
+def trading_sessions_strictly_between(start: date, end: date) -> int:
+    """NYSE sessions with start < day < end."""
     if end <= start:
         return 0
     cur = start + timedelta(days=1)
     count = 0
     while cur < end:
-        if _is_weekday(cur):
+        if is_nyse_trading_day(cur.isoformat()):
             count += 1
         cur += timedelta(days=1)
     return count
 
 
-def previous_weekday(before: date) -> date:
+def previous_trading_day(before: date) -> date:
     cur = before - timedelta(days=1)
-    while not _is_weekday(cur):
+    while not is_nyse_trading_day(cur.isoformat()):
         cur -= timedelta(days=1)
     return cur
+
+
+def previous_weekday(before: date) -> date:
+    """Backward-compatible alias for ``previous_trading_day``."""
+    return previous_trading_day(before)
 
 
 def last_expected_eod_date(now: datetime | None = None) -> date:
     """Latest session we expect in prices_daily before tonight's ingest completes."""
     now = now or datetime.now(NY)
     d = now.date()
-    if not _is_weekday(d) or now.time() < SESSION_CLOSE:
-        d = previous_weekday(d)
+    if not is_nyse_trading_day(d.isoformat()) or now.time() < SESSION_CLOSE:
+        d = previous_trading_day(d)
     return d
 
 
@@ -56,7 +59,7 @@ def parse_iso_date(raw: str) -> date | None:
 
 
 def count_internal_session_gaps(dates: list[str], *, max_lookback: int = 120) -> int:
-    """Missing weekday sessions between consecutive stored bars (holiday-blind)."""
+    """Missing NYSE sessions between consecutive stored bars."""
     uniq = sorted({str(d)[:10] for d in dates if d})
     if len(uniq) < 2:
         return 0
@@ -68,7 +71,7 @@ def count_internal_session_gaps(dates: list[str], *, max_lookback: int = 120) ->
         b = parse_iso_date(uniq[i])
         if not a or not b:
             continue
-        missing += weekdays_strictly_between(a, b)
+        missing += trading_sessions_strictly_between(a, b)
     return missing
 
 
@@ -91,7 +94,7 @@ def series_needs_repair(
     if stale_tolerance_days > 0:
         floor = expected
         for _ in range(stale_tolerance_days):
-            floor = previous_weekday(floor)
+            floor = previous_trading_day(floor)
         if latest < floor:
             return True, f"stale:{latest_s}<{floor.isoformat()}"
     elif latest < expected:

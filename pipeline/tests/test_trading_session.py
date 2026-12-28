@@ -28,3 +28,18 @@ def test_stale_series_flagged():
     )
     assert need is True
     assert "stale" in why
+
+
+def test_christmas_holiday_does_not_make_dec24_stale():
+    bars = ["2026-12-22", "2026-12-23", "2026-12-24"]
+    sunday_after = datetime(2026, 12, 27, 20, 0, tzinfo=NY)
+    need, why = series_needs_repair(bars, now=sunday_after)
+    assert need is False, why
+    monday_pre_close = datetime(2026, 12, 28, 15, 0, tzinfo=NY)
+    need, why = series_needs_repair(bars, now=monday_pre_close)
+    assert need is False, why
+
+
+def test_post_christmas_weekend_gap_is_not_a_false_internal_gap():
+    dates = ["2026-12-24", "2026-12-28"]
+    assert count_internal_session_gaps(dates) == 0
