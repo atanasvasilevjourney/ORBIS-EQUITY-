@@ -7,7 +7,7 @@ def test_latest_dates_by_symbol_passes_symbol_filter_to_fetch():
     sb = MagicMock()
     captured: list[list[str] | None] = []
 
-    def fake_fetch(_sb, _cutoff, select="", symbols=None):
+    def fake_fetch(_sb, _cutoff, select="", symbols=None, should_continue=None):
         captured.append(symbols)
         return [
             {"symbol": "AAA", "date": "2026-01-01"},

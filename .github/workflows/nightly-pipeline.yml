@@ -120,7 +120,8 @@ jobs:
   # ---------------------------------------------------------------------------
   ingest-prices:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # Wall clock must cover ingest + cash EOD + repair (PRICE_REPAIR_MAX_SEC + scan buffer).
+    timeout-minutes: ${{ github.event.schedule == '30 19 * * 1' && 95 || 42 }}
     needs: [validate-secrets, universe-sync]
     if: >-
       always()
@@ -169,6 +170,7 @@ jobs:
 
       - name: Heal stale or gappy prices_daily
         continue-on-error: true
+        timeout-minutes: ${{ github.event.schedule == '30 19 * * 1' && 68 || 18 }}
         run: python -m pipeline.ingest.prices_repair
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}

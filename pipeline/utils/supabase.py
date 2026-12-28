@@ -66,6 +66,7 @@ def fetch_prices_since(
     select: str = "symbol,date,open,high,low,close,volume",
     page_size: int = PAGE_SIZE,
     symbols: list[str] | None = None,
+    should_continue: Callable[[], bool] | None = None,
 ) -> list[dict]:
     """Paginated ``prices_daily`` rows on or after ``cutoff`` (stable symbol/date order).
 
@@ -74,9 +75,16 @@ def fetch_prices_since(
     """
     if symbols:
         return _fetch_prices_since_symbol_batches(
-            sb, cutoff, select=select, symbols=symbols, page_size=page_size
+            sb,
+            cutoff,
+            select=select,
+            symbols=symbols,
+            page_size=page_size,
+            should_continue=should_continue,
         )
-    return _fetch_prices_since_keyset(sb, cutoff, select=select, page_size=page_size)
+    return _fetch_prices_since_keyset(
+        sb, cutoff, select=select, page_size=page_size, should_continue=should_continue
+    )
 
 
 def _fetch_prices_since_symbol_batches(
@@ -87,14 +95,19 @@ def _fetch_prices_since_symbol_batches(
     symbols: list[str],
     page_size: int,
     batch_size: int = 250,
+    should_continue: Callable[[], bool] | None = None,
 ) -> list[dict]:
     sym_list = sorted({s for s in symbols if s})
     all_rows: list[dict] = []
     for i in range(0, len(sym_list), batch_size):
+        if should_continue is not None and not should_continue():
+            break
         chunk = sym_list[i : i + batch_size]
         last_symbol: str | None = None
         last_date: str | None = None
         while True:
+            if should_continue is not None and not should_continue():
+                return all_rows
             query = (
                 sb.table("prices_daily")
                 .select(select)
@@ -127,12 +140,15 @@ def _fetch_prices_since_keyset(
     *,
     select: str,
     page_size: int,
+    should_continue: Callable[[], bool] | None = None,
 ) -> list[dict]:
     all_rows: list[dict] = []
     last_symbol: str | None = None
     last_date: str | None = None
 
     while True:
+        if should_continue is not None and not should_continue():
+            break
         query = (
             sb.table("prices_daily")
             .select(select)
