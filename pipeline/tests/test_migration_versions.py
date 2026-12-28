@@ -18,6 +18,7 @@ KNOWN_COLLISIONS = {
     "007": frozenset({"007_adx_entry_timing.sql", "007_paper_loop.sql"}),
     "021": frozenset({"021_ema200_scanner.sql", "021_fundamental_analysis.sql"}),
     "040": frozenset({"040_leader_scan.sql", "040_paper_class_ledger.sql"}),
+    "044": frozenset({"044_ema200_edge_rules.sql", "044_quality_valuation.sql"}),
 }
 
 
